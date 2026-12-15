@@ -33,8 +33,11 @@ fn main() {
                 println!("{:?}", hardware::status());
                 println!("Battery: {:?}", hardware::battery_telemetry());
                 println!("Memory: {:?}", tools::memory_info());
-                let (wa, _) = ecoguard::inspect_all(&[ecoguard::whatsapp_app()]);
-                println!("WhatsApp Guard: {:?}", wa);
+                #[cfg(windows)]
+                {
+                    let (wa, _) = ecoguard::inspect_all(&[ecoguard::whatsapp_app()]);
+                    println!("Efficiency Mode (WhatsApp): {:?}", wa);
+                }
                 for c in hardware::controls() {
                     println!("{}: {} [{}]", c.id, c.value, c.options.join(", "));
                 }
@@ -48,6 +51,7 @@ fn main() {
                     std::process::exit(1)
                 }
             }
+            #[cfg(windows)]
             "policy" if args.len() >= 5 => {
                 let action = args[2].as_str();
                 let mut exes = Vec::new();
@@ -86,9 +90,12 @@ fn main() {
                 }
             }
             _ => {
+                #[cfg(windows)]
                 eprintln!(
                     "Usage: pulsecontrol [probe | set CONTROL VALUE | policy <apply|remove> ...]"
                 );
+                #[cfg(not(windows))]
+                eprintln!("Usage: pulsecontrol [probe | set CONTROL VALUE]");
                 std::process::exit(2)
             }
         }

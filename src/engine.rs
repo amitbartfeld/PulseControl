@@ -1,6 +1,8 @@
+#[cfg(windows)]
+use crate::ecoguard::{AppGuardStatus, ProtectedApp, WhatsAppStatus};
 use crate::{
     boost::{self, Boost},
-    ecoguard::{self, AppGuardStatus, ProtectedApp, RunningAppInfo, WhatsAppStatus},
+    ecoguard::{self, RunningAppInfo},
     hardware::{self, BatteryTelemetry, Control, Status},
     rules::{self, Rule},
     smart::{self, Insight, Model, Settings},
@@ -32,8 +34,11 @@ pub struct Snapshot {
     pub insight: Insight,
     pub hold: String,
     pub boost: String,
+    #[cfg(windows)]
     pub protected_apps: Vec<ProtectedApp>,
+    #[cfg(windows)]
     pub app_guard_statuses: Vec<AppGuardStatus>,
+    #[cfg(windows)]
     pub whatsapp_status: WhatsAppStatus,
     pub running_apps: Vec<RunningAppInfo>,
     pub awake: AwakeStatus,
@@ -64,8 +69,11 @@ impl Snapshot {
             insight: Insight::default(),
             hold: String::new(),
             boost: String::new(),
+            #[cfg(windows)]
             protected_apps: vec![],
+            #[cfg(windows)]
             app_guard_statuses: vec![],
+            #[cfg(windows)]
             whatsapp_status: WhatsAppStatus::default(),
             running_apps: vec![],
             awake: AwakeStatus::default(),
@@ -90,24 +98,32 @@ pub enum Command {
     ChargeBoost(u64),
     EndBoost,
     ResetLearning,
+    #[cfg(windows)]
     FixWhatsApp {
         restart: bool,
     },
+    #[cfg(windows)]
     RevertWhatsApp,
+    #[cfg(windows)]
     AddProtectedApp {
         app: ProtectedApp,
         apply_permanent: bool,
     },
+    #[cfg(windows)]
     RemoveProtectedApp {
         name: String,
         remove_policy: bool,
     },
+    #[cfg(windows)]
     ToggleAppLiveGuard {
         name: String,
         enabled: bool,
     },
+    #[cfg(windows)]
     ApplyAppPermanentPolicy(String),
+    #[cfg(windows)]
     RemoveAppPermanentPolicy(String),
+    #[cfg(windows)]
     RefreshAppGuard,
     SetAwake(AwakeMode, Option<u64>),
     TrimMemory,
@@ -221,9 +237,12 @@ fn save_rules(rules: &[Rule]) -> Result<(), String> {
 }
 
 fn refresh_guard(s: &mut Snapshot) {
-    let (wa, statuses) = ecoguard::inspect_all(&s.protected_apps);
-    s.whatsapp_status = wa;
-    s.app_guard_statuses = statuses;
+    #[cfg(windows)]
+    {
+        let (wa, statuses) = ecoguard::inspect_all(&s.protected_apps);
+        s.whatsapp_status = wa;
+        s.app_guard_statuses = statuses;
+    }
     s.running_apps = ecoguard::running_apps();
 }
 
@@ -252,8 +271,12 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
         s.rules = rules::load(&rules_path);
         let smart_file = rules_path.with_file_name("smart.tsv");
         s.smart = Settings::load(&smart_file);
+        #[cfg(windows)]
         let guard_file = rules_path.with_file_name("app_guard.tsv");
-        s.protected_apps = ecoguard::load(&guard_file);
+        #[cfg(windows)]
+        {
+            s.protected_apps = ecoguard::load(&guard_file);
+        }
         let boost_file = rules_path.with_file_name("boost.tsv");
         let mut charging = Boost::load(&boost_file);
         let mut model = Model::default();
@@ -288,7 +311,10 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
         let mut last = Instant::now() - Duration::from_secs(20);
         loop {
             let rules_active = !s.paused && s.rules.iter().any(|r| r.enabled);
+            #[cfg(windows)]
             let live_guard_active = s.protected_apps.iter().any(|a| a.live_guard);
+            #[cfg(not(windows))]
+            let live_guard_active = false;
             let awake_timed = s.awake.deadline.is_some();
             let tick = if rules_active || live_guard_active || awake_timed {
                 Duration::from_secs(5)
@@ -417,6 +443,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                 notice(&mut s, false, "Cleared learned charging history.");
                             }
                         }
+                        #[cfg(windows)]
                         Command::FixWhatsApp { restart } => {
                             let wa = ecoguard::whatsapp_app();
                             if let Some(existing) = s.protected_apps.iter_mut().find(|a| {
@@ -442,6 +469,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                             }
                             refresh_guard(&mut s);
                         }
+                        #[cfg(windows)]
                         Command::RevertWhatsApp => {
                             let wa = ecoguard::whatsapp_app();
                             let other_wv = s.protected_apps.iter().any(|a| {
@@ -462,6 +490,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                             }
                             refresh_guard(&mut s);
                         }
+                        #[cfg(windows)]
                         Command::AddProtectedApp {
                             mut app,
                             apply_permanent,
@@ -505,13 +534,17 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                         notice(
                                             &mut s,
                                             false,
-                                            format!("Added {} to App Guard.", app.name),
+                                            format!(
+                                                "Added {} to Efficiency Mode exemptions.",
+                                                app.name
+                                            ),
                                         );
                                     }
                                 }
                                 refresh_guard(&mut s);
                             }
                         }
+                        #[cfg(windows)]
                         Command::RemoveProtectedApp {
                             name,
                             remove_policy,
@@ -541,11 +574,15 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                 notice(
                                     &mut s,
                                     false,
-                                    format!("Removed {} from App Guard.", app.name),
+                                    format!(
+                                        "Removed {} from Efficiency Mode exemptions.",
+                                        app.name
+                                    ),
                                 );
                                 refresh_guard(&mut s);
                             }
                         }
+                        #[cfg(windows)]
                         Command::ToggleAppLiveGuard { name, enabled } => {
                             if let Some(app) = s
                                 .protected_apps
@@ -560,6 +597,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                             }
                             refresh_guard(&mut s);
                         }
+                        #[cfg(windows)]
                         Command::ApplyAppPermanentPolicy(name) => {
                             if let Some(app) = s
                                 .protected_apps
@@ -584,6 +622,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                 refresh_guard(&mut s);
                             }
                         }
+                        #[cfg(windows)]
                         Command::RemoveAppPermanentPolicy(name) => {
                             if let Some(app) = s
                                 .protected_apps
@@ -616,6 +655,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                 refresh_guard(&mut s);
                             }
                         }
+                        #[cfg(windows)]
                         Command::RefreshAppGuard => {
                             refresh_guard(&mut s);
                         }
@@ -740,10 +780,13 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                             applied.push("Max refresh rate");
                                         }
                                     }
-                                    let cleared =
-                                        ecoguard::clear_live_throttling(&s.protected_apps);
-                                    if cleared > 0 {
-                                        applied.push("App Guard boost");
+                                    #[cfg(windows)]
+                                    {
+                                        let cleared =
+                                            ecoguard::clear_live_throttling(&s.protected_apps);
+                                        if cleared > 0 {
+                                            applied.push("Efficiency Mode cleared");
+                                        }
                                     }
                                 }
                                 _ => {}
@@ -789,6 +832,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                 }
                 s.awake = awake_ctrl.status();
 
+                #[cfg(windows)]
                 if s.protected_apps.iter().any(|a| a.live_guard) {
                     ecoguard::clear_live_throttling(&s.protected_apps);
                 }

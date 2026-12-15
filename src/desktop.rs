@@ -1,5 +1,6 @@
+#[cfg(windows)]
+use crate::ecoguard::{self, ProtectedApp};
 use crate::{
-    ecoguard::{self, ProtectedApp},
     engine::{self, Command, Snapshot},
     prefs::{self, Preferences, ThemeMode},
     rules::Rule,
@@ -62,6 +63,7 @@ fn emerald_bg() -> Color32 {
 fn emerald_border() -> Color32 {
     themed([179, 230, 201], [34, 84, 64])
 }
+#[cfg(windows)]
 fn whatsapp_green() -> Color32 {
     themed([22, 158, 78], [37, 211, 102])
 }
@@ -195,10 +197,12 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 enum IconKind {
     Home,
     Hardware,
+    #[cfg(windows)]
     Shield,
     Tools,
     Automation,
     Settings,
+    #[cfg(windows)]
     WhatsApp,
     Leaf,
     Scale,
@@ -244,6 +248,7 @@ fn paint_icon(ui: &mut egui::Ui, kind: IconKind, size: f32, color: Color32) {
                 p.line_segment([pt(0.74, t), pt(0.88, t)], s);
             }
         }
+        #[cfg(windows)]
         IconKind::Shield => {
             p.line(
                 vec![
@@ -293,6 +298,7 @@ fn paint_icon(ui: &mut egui::Ui, kind: IconKind, size: f32, color: Color32) {
                 );
             }
         }
+        #[cfg(windows)]
         IconKind::WhatsApp => {
             p.circle_stroke(pt(0.50, 0.48), size * 0.34, s);
             p.line(vec![pt(0.26, 0.72), pt(0.18, 0.86), pt(0.36, 0.80)], s);
@@ -471,6 +477,7 @@ fn primary_btn(ui: &mut egui::Ui, label: &str) -> egui::Response {
     )
 }
 
+#[cfg(windows)]
 fn emerald_btn(ui: &mut egui::Ui, label: &str) -> egui::Response {
     ui.add(
         egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
@@ -625,6 +632,7 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
     }
 }
 
+#[cfg(windows)]
 fn nice_display_name(exe: &str) -> String {
     let stem = exe
         .trim_end_matches(".exe")
@@ -637,7 +645,8 @@ fn nice_display_name(exe: &str) -> String {
 enum Page {
     Overview,
     Hardware,
-    AppGuard,
+    #[cfg(windows)]
+    EfficiencyMode,
     Tools,
     Automation,
     Settings,
@@ -979,16 +988,26 @@ struct App {
     setup_predict: bool,
     setup_startup: bool,
     setup_hotkeys: bool,
+    #[cfg(windows)]
     setup_whatsapp: bool,
     brightness_draft: Option<u8>,
+    #[cfg(windows)]
     wa_restart: bool,
+    #[cfg(windows)]
     app_name: String,
+    #[cfg(windows)]
     app_exe: String,
+    #[cfg(windows)]
     app_pattern: String,
+    #[cfg(windows)]
     app_webview2: bool,
+    #[cfg(windows)]
     app_priority: usize,
+    #[cfg(windows)]
     app_live: bool,
+    #[cfg(windows)]
     app_permanent: bool,
+    #[cfg(windows)]
     app_search: String,
     rule_app_search: String,
     awake_mode: AwakeMode,
@@ -1058,7 +1077,10 @@ impl App {
         let onboarding = if prefs.onboarded { None } else { Some(0) };
         #[cfg(feature = "preview-capture")]
         let onboarding = match std::env::var("PULSE_PREVIEW_PAGE").as_deref() {
-            Ok("overview" | "hardware" | "appguard" | "tools" | "automation" | "settings") => None,
+            Ok(
+                "overview" | "hardware" | "efficiency" | "appguard" | "tools" | "automation"
+                | "settings",
+            ) => None,
             Ok("detect") => Some(1),
             Ok("setup") => Some(2),
             _ => onboarding,
@@ -1073,7 +1095,8 @@ impl App {
                 {
                     match std::env::var("PULSE_PREVIEW_PAGE").as_deref() {
                         Ok("hardware") => Page::Hardware,
-                        Ok("appguard") => Page::AppGuard,
+                        #[cfg(windows)]
+                        Ok("efficiency" | "appguard") => Page::EfficiencyMode,
                         Ok("tools") => Page::Tools,
                         Ok("automation") => Page::Automation,
                         Ok("settings") => Page::Settings,
@@ -1100,16 +1123,26 @@ impl App {
             setup_predict: old_smart.prepare,
             setup_startup,
             setup_hotkeys: prefs.hotkeys,
+            #[cfg(windows)]
             setup_whatsapp: false,
             brightness_draft: None,
+            #[cfg(windows)]
             wa_restart: true,
+            #[cfg(windows)]
             app_name: String::new(),
+            #[cfg(windows)]
             app_exe: String::new(),
+            #[cfg(windows)]
             app_pattern: String::new(),
+            #[cfg(windows)]
             app_webview2: false,
+            #[cfg(windows)]
             app_priority: 0,
+            #[cfg(windows)]
             app_live: true,
+            #[cfg(windows)]
             app_permanent: false,
+            #[cfg(windows)]
             app_search: String::new(),
             rule_app_search: String::new(),
             awake_mode: AwakeMode::KeepDisplayOn,
@@ -1165,6 +1198,7 @@ impl App {
             self.prefs.hotkeys = self.win.enabled;
         }
         self.send(Command::Smart(self.setup_smart, self.setup_predict));
+        #[cfg(windows)]
         if self.setup_whatsapp {
             self.send(Command::FixWhatsApp { restart: true });
         }
@@ -1229,21 +1263,43 @@ impl App {
                                                     .size(24.0)
                                                     .strong(),
                                             );
-                                            ui.label("Unify battery protection, power profiles, Efficiency Mode guard, and utilities in one lightweight native app.");
-                                            ui.add_space(14.0);
-                                            for (num, title_s, detail) in [
-                                                ("01", "Smart adaptive power", "Learns charging habits locally and picks power & battery conservation modes."),
-                                                ("02", "App Efficiency Guard", "Stops Windows Efficiency Mode (EcoQoS) lag in WhatsApp and any app you choose."),
-                                                ("03", "Power-user tools", "Keep Awake, RAM optimizer, battery health telemetry, and custom automation."),
-                                            ] {
-                                                ui.horizontal(|ui| {
-                                                    pill(ui, num, accent(), smart_bg(), smart_border());
-                                                    ui.vertical(|ui| {
-                                                        ui.label(RichText::new(title_s).strong().size(15.0));
-                                                        small(ui, detail);
+                                            #[cfg(windows)]
+                                            {
+                                                ui.label("Unify battery protection, power profiles, Efficiency Mode controls, and utilities in one lightweight native app.");
+                                                ui.add_space(14.0);
+                                                for (num, title_s, detail) in [
+                                                    ("01", "Smart adaptive power", "Learns charging habits locally and picks power & battery conservation modes."),
+                                                    ("02", "Efficiency Mode control", "Stops Windows Efficiency Mode (EcoQoS) lag in WhatsApp and any app you choose."),
+                                                    ("03", "Power-user tools", "Keep Awake, RAM optimizer, battery health telemetry, and custom automation."),
+                                                ] {
+                                                    ui.horizontal(|ui| {
+                                                        pill(ui, num, accent(), smart_bg(), smart_border());
+                                                        ui.vertical(|ui| {
+                                                            ui.label(RichText::new(title_s).strong().size(15.0));
+                                                            small(ui, detail);
+                                                        });
                                                     });
-                                                });
-                                                ui.add_space(4.0);
+                                                    ui.add_space(4.0);
+                                                }
+                                            }
+                                            #[cfg(not(windows))]
+                                            {
+                                                ui.label("Unify battery protection, power profiles, and laptop utilities in one lightweight native app.");
+                                                ui.add_space(14.0);
+                                                for (num, title_s, detail) in [
+                                                    ("01", "Smart adaptive power", "Learns charging habits locally and picks power & battery conservation modes."),
+                                                    ("02", "Battery & hardware control", "Manage firmware charge limits, thermal profiles, and display brightness."),
+                                                    ("03", "Power-user tools", "Keep Awake, memory stats, quick scenes, and custom process automation."),
+                                                ] {
+                                                    ui.horizontal(|ui| {
+                                                        pill(ui, num, accent(), smart_bg(), smart_border());
+                                                        ui.vertical(|ui| {
+                                                            ui.label(RichText::new(title_s).strong().size(15.0));
+                                                            small(ui, detail);
+                                                        });
+                                                    });
+                                                    ui.add_space(4.0);
+                                                }
                                             }
                                         }
                                         1 => {
@@ -1320,7 +1376,7 @@ impl App {
                                                 );
                                                 ui.checkbox(
                                                     &mut self.setup_whatsapp,
-                                                    "Protect WhatsApp Desktop from Windows Efficiency Mode lag",
+                                                    "Disable Efficiency Mode for WhatsApp Desktop",
                                                 );
                                                 small(ui, "Applies IFEO policy, WebView2 flags, and background access (prompts UAC once).");
                                             }
@@ -1380,16 +1436,13 @@ impl App {
                 ui.horizontal(|ui| {
                     logo(ui, 36.0);
                     ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("PulseControl")
-                                    .size(17.5)
-                                    .strong()
-                                    .color(text_color()),
-                            );
-                            pill(ui, "v0.6", accent(), smart_bg(), smart_border());
-                        });
-                        small(ui, truncate_str(&self.snap.status.model, 19));
+                        ui.label(
+                            RichText::new("PulseControl")
+                                .size(18.0)
+                                .strong()
+                                .color(text_color()),
+                        );
+                        small(ui, truncate_str(&self.snap.status.model, 22));
                     });
                 });
                 if self.snap.is_elevated {
@@ -1404,45 +1457,17 @@ impl App {
                 }
                 ui.add_space(16.0);
 
-                let protected_count = self.snap.protected_apps.len();
-                let active_rules = self.snap.rules.iter().filter(|r| r.enabled).count();
-                let awake_on = self.snap.awake.mode != AwakeMode::Off;
+                let nav_items: &[(Page, &str, IconKind)] = &[
+                    (Page::Overview, "Overview", IconKind::Home),
+                    (Page::Hardware, "Hardware", IconKind::Hardware),
+                    #[cfg(windows)]
+                    (Page::EfficiencyMode, "Efficiency Mode", IconKind::Shield),
+                    (Page::Tools, "Tools", IconKind::Tools),
+                    (Page::Automation, "Automation", IconKind::Automation),
+                    (Page::Settings, "Settings", IconKind::Settings),
+                ];
 
-                for (page, label, icon_kind, badge) in [
-                    (Page::Overview, "Overview", IconKind::Home, None),
-                    (Page::Hardware, "Hardware", IconKind::Hardware, None),
-                    (
-                        Page::AppGuard,
-                        "App Guard",
-                        IconKind::Shield,
-                        if protected_count > 0 {
-                            Some((protected_count.to_string(), false))
-                        } else {
-                            None
-                        },
-                    ),
-                    (
-                        Page::Tools,
-                        "Tools",
-                        IconKind::Tools,
-                        if awake_on {
-                            Some(("ON".to_string(), true))
-                        } else {
-                            None
-                        },
-                    ),
-                    (
-                        Page::Automation,
-                        "Automation",
-                        IconKind::Automation,
-                        if active_rules > 0 {
-                            Some((active_rules.to_string(), false))
-                        } else {
-                            None
-                        },
-                    ),
-                    (Page::Settings, "Settings", IconKind::Settings, None),
-                ] {
+                for &(page, label, icon_kind) in nav_items {
                     let selected = self.page == page;
                     let anim = ctx.animate_bool_with_time(
                         egui::Id::new(("nav_anim", label)),
@@ -1500,24 +1525,6 @@ impl App {
                     } else {
                         fg
                     }));
-                    if let Some((btext, highlight)) = badge {
-                        child_ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                pill(
-                                    ui,
-                                    &btext,
-                                    if highlight { amber() } else { accent() },
-                                    if highlight { amber_bg() } else { smart_bg() },
-                                    if highlight {
-                                        amber_border()
-                                    } else {
-                                        smart_border()
-                                    },
-                                );
-                            },
-                        );
-                    }
                     if resp.clicked() {
                         self.page = page;
                     }
@@ -2109,85 +2116,125 @@ impl App {
         });
 
         ui.add_space(8.0);
-        // Quick Feature Shortcuts Row (App Guard + Keep Awake)
-        let wa_ok = self.snap.whatsapp_status.is_protected_fully;
-        let wa_live = self.snap.whatsapp_status.live_guard_enabled;
-        let protected_len = self.snap.protected_apps.len();
+        // Quick Feature Shortcuts Row
         let awake_active = self.snap.awake.mode != AwakeMode::Off;
         let awake_lbl = self.snap.awake.label.clone();
 
-        ui.columns(2, |cols| {
-            card()
-                .inner_margin(Margin::same(12))
-                .show(&mut cols[0], |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        paint_icon(
-                            ui,
-                            IconKind::WhatsApp,
-                            20.0,
-                            if wa_ok { whatsapp_green() } else { amber() },
-                        );
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("App Efficiency Guard").size(15.0).strong());
-                            small(
+        #[cfg(windows)]
+        {
+            let wa_ok = self.snap.whatsapp_status.is_protected_fully;
+            let wa_live = self.snap.whatsapp_status.live_guard_enabled;
+            let protected_len = self.snap.protected_apps.len();
+            ui.columns(2, |cols| {
+                card()
+                    .inner_margin(Margin::same(12))
+                    .show(&mut cols[0], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            paint_icon(
                                 ui,
-                                format!(
-                                    "{} · {} guarded apps",
-                                    if wa_ok && wa_live {
-                                        "WhatsApp fully protected"
-                                    } else if wa_ok {
-                                        "WhatsApp policy active"
-                                    } else {
-                                        "WhatsApp EcoQoS fix available"
-                                    },
-                                    protected_len
-                                ),
+                                IconKind::WhatsApp,
+                                20.0,
+                                if wa_ok { whatsapp_green() } else { amber() },
+                            );
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Efficiency Mode").size(15.0).strong());
+                                small(
+                                    ui,
+                                    format!(
+                                        "{} · {} exempted apps",
+                                        if wa_ok && wa_live {
+                                            "WhatsApp fixed"
+                                        } else if wa_ok {
+                                            "WhatsApp policy active"
+                                        } else {
+                                            "WhatsApp fix available"
+                                        },
+                                        protected_len
+                                    ),
+                                );
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Open").clicked() {
+                                        self.page = Page::EfficiencyMode;
+                                    }
+                                    if !wa_ok && emerald_btn(ui, "Fix WhatsApp").clicked() {
+                                        self.send(Command::FixWhatsApp { restart: true });
+                                    }
+                                },
                             );
                         });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Open").clicked() {
-                                self.page = Page::AppGuard;
-                            }
-                            if !wa_ok && cfg!(windows) {
-                                if emerald_btn(ui, "Fix WhatsApp").clicked() {
-                                    self.send(Command::FixWhatsApp { restart: true });
-                                }
-                            }
-                        });
                     });
-                });
 
-            card()
-                .inner_margin(Margin::same(12))
-                .show(&mut cols[1], |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        paint_icon(
-                            ui,
-                            IconKind::Coffee,
-                            20.0,
-                            if awake_active { amber() } else { muted() },
-                        );
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("Keep Awake").size(15.5).strong());
-                            small(ui, &awake_lbl);
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Tools").clicked() {
-                                self.page = Page::Tools;
-                            }
-                            if awake_active {
-                                if ui.button("Turn Off").clicked() {
-                                    self.send(Command::SetAwake(AwakeMode::Off, None));
-                                }
-                            } else if ui.button("Keep On 1h").clicked() {
-                                self.send(Command::SetAwake(AwakeMode::KeepDisplayOn, Some(60)));
-                            }
+                card()
+                    .inner_margin(Margin::same(12))
+                    .show(&mut cols[1], |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            paint_icon(
+                                ui,
+                                IconKind::Coffee,
+                                20.0,
+                                if awake_active { amber() } else { muted() },
+                            );
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Keep Awake").size(15.5).strong());
+                                small(ui, &awake_lbl);
+                            });
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Tools").clicked() {
+                                        self.page = Page::Tools;
+                                    }
+                                    if awake_active {
+                                        if ui.button("Turn Off").clicked() {
+                                            self.send(Command::SetAwake(AwakeMode::Off, None));
+                                        }
+                                    } else if ui.button("Keep On 1h").clicked() {
+                                        self.send(Command::SetAwake(
+                                            AwakeMode::KeepDisplayOn,
+                                            Some(60),
+                                        ));
+                                    }
+                                },
+                            );
                         });
                     });
+            });
+        }
+        #[cfg(not(windows))]
+        {
+            card().inner_margin(Margin::same(12)).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    paint_icon(
+                        ui,
+                        IconKind::Coffee,
+                        20.0,
+                        if awake_active { amber() } else { muted() },
+                    );
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("Keep Awake").size(15.5).strong());
+                        small(ui, &awake_lbl);
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Tools").clicked() {
+                            self.page = Page::Tools;
+                        }
+                        if awake_active {
+                            if ui.button("Turn Off").clicked() {
+                                self.send(Command::SetAwake(AwakeMode::Off, None));
+                            }
+                        } else if ui.button("Keep On 1h").clicked() {
+                            self.send(Command::SetAwake(AwakeMode::KeepDisplayOn, Some(60)));
+                        }
+                    });
                 });
-        });
+            });
+        }
     }
 
     fn hardware(&mut self, ui: &mut egui::Ui) {
@@ -2424,12 +2471,13 @@ impl App {
         });
     }
 
-    fn app_guard(&mut self, ui: &mut egui::Ui) {
+    #[cfg(windows)]
+    fn efficiency_mode(&mut self, ui: &mut egui::Ui) {
         page_header(
             ui,
-            "WINDOWS & PROCESS GUARD",
-            "App Efficiency Mode Guard",
-            "Disable Windows Efficiency Mode (EcoQoS) & background throttling for WhatsApp or any application.",
+            "WINDOWS PROCESS PRIORITY",
+            "Efficiency Mode",
+            "Prevent Windows 11 Efficiency Mode (EcoQoS) from throttling WhatsApp or any application you choose.",
             |ui| {
                 if ui.button("Refresh status").clicked() {
                     self.send(Command::RefreshAppGuard);
@@ -2451,121 +2499,141 @@ impl App {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("WhatsApp Desktop — Permanent Fix")
+                            RichText::new("WhatsApp Desktop — Disable Efficiency Mode")
                                 .size(19.0)
                                 .strong(),
                         );
-                        if cfg!(windows) {
-                            if wa.is_protected_fully && wa.live_guard_enabled {
-                                pill(ui, "Fully Protected", emerald(), panel(), emerald_border());
-                            } else if wa.is_protected_fully {
-                                pill(ui, "Policy Active", emerald(), panel(), emerald_border());
-                            } else {
-                                pill(ui, "Throttling Possible", amber(), amber_bg(), amber_border());
-                            }
+                        if wa.is_protected_fully && wa.live_guard_enabled {
+                            pill(ui, "Protected", emerald(), panel(), emerald_border());
+                        } else if wa.is_protected_fully {
+                            pill(ui, "Policy Active", emerald(), panel(), emerald_border());
                         } else {
-                            pill(ui, "Linux Mode", accent(), smart_bg(), smart_border());
+                            pill(
+                                ui,
+                                "Throttling Possible",
+                                amber(),
+                                amber_bg(),
+                                amber_border(),
+                            );
                         }
                     });
                     small(
                         ui,
-                        "Prevents Windows 11 EcoQoS & WebView2 background occlusion from freezing message sync and notifications.",
+                        "One-click permanent fix for WhatsApp Desktop and its embedded WebView2 runtime.",
                     );
                 });
             });
 
-            ui.add_space(10.0);
-
-            if cfg!(windows) {
-                ui.columns(4, |cols| {
-                    let proc_sub = format!(
-                        "{} app · {} WebView2",
-                        wa.running_count, wa.webview2_count
+            ui.add_space(8.0);
+            Frame::new()
+                .fill(panel())
+                .stroke(Stroke::new(1.0_f32, border()))
+                .corner_radius(CornerRadius::same(9))
+                .inner_margin(Margin::symmetric(12, 9))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.label(RichText::new("Why this is needed").size(13.5).strong());
+                    small(
+                        ui,
+                        "Windows 11 automatically puts WhatsApp Desktop and its WebView2 processes into Efficiency Mode (EcoQoS) whenever the window is minimized, covered by another window, or idle. This throttles CPU scheduling and timers — causing delayed messages, late notifications, and sluggish wake-ups.",
                     );
-                    let uwp_sub = if wa.installed_pfns.is_empty() {
-                        "Win32 / not MSIX".to_string()
-                    } else {
-                        format!("{} package found", wa.installed_pfns.len())
-                    };
-                    let uwp_ok = wa.uwp_bg_active || wa.installed_pfns.is_empty();
-                    let tiles = [
-                        (
-                            "Live EcoQoS Guard",
-                            if wa.live_guard_enabled { "Active" } else { "Off" },
-                            wa.live_guard_enabled,
-                            proc_sub.as_str(),
-                        ),
-                        (
-                            "IFEO Policy",
-                            if wa.ifeo_active { "Active" } else { "Not set" },
-                            wa.ifeo_active,
-                            "UseEcoQoS = 0",
-                        ),
-                        (
-                            "WebView2 Flags",
-                            if wa.webview2_flags_active {
-                                "Active"
-                            } else {
-                                "Not set"
-                            },
-                            wa.webview2_flags_active,
-                            "Anti-occlusion args",
-                        ),
-                        (
-                            "UWP Background",
-                            if wa.uwp_bg_active {
-                                "Allowed"
-                            } else if wa.installed_pfns.is_empty() {
-                                "N/A"
-                            } else {
-                                "Restricted"
-                            },
-                            uwp_ok,
-                            uwp_sub.as_str(),
-                        ),
-                    ];
-                    for (idx, (title_s, state_s, ok, sub)) in tiles.into_iter().enumerate() {
-                        Frame::new()
-                            .fill(panel())
-                            .stroke(Stroke::new(1.0_f32, if ok { emerald_border() } else { border() }))
-                            .corner_radius(CornerRadius::same(9))
-                            .inner_margin(Margin::same(10))
-                            .show(&mut cols[idx], |ui| {
-                                ui.set_min_width(ui.available_width());
-                                small(ui, title_s);
-                                ui.label(
-                                    RichText::new(state_s)
-                                        .size(14.5)
-                                        .strong()
-                                        .color(if ok { emerald() } else { amber() }),
-                                );
-                                small(ui, sub);
-                            });
-                    }
                 });
-            } else {
-                small(ui, &wa.platform_note);
-            }
+
+            ui.add_space(8.0);
+            ui.label(RichText::new("What this fix does").size(13.5).strong());
+            ui.add_space(3.0);
+
+            ui.columns(4, |cols| {
+                let proc_sub = format!(
+                    "Clears EcoQoS live ({} app, {} WebView2)",
+                    wa.running_count, wa.webview2_count
+                );
+                let uwp_sub = if wa.installed_pfns.is_empty() {
+                    "Allows Store app background execution".to_string()
+                } else {
+                    format!(
+                        "Allows Store background & Battery Saver bypass ({} pkg)",
+                        wa.installed_pfns.len()
+                    )
+                };
+                let uwp_ok = wa.uwp_bg_active || wa.installed_pfns.is_empty();
+                let tiles = [
+                    (
+                        "Live EcoQoS Guard",
+                        if wa.live_guard_enabled { "Active" } else { "Off" },
+                        wa.live_guard_enabled,
+                        proc_sub.as_str(),
+                    ),
+                    (
+                        "IFEO Registry Policy",
+                        if wa.ifeo_active { "Active" } else { "Not set" },
+                        wa.ifeo_active,
+                        "Sets UseEcoQoS = 0 across reboots & updates",
+                    ),
+                    (
+                        "WebView2 Anti-Throttle",
+                        if wa.webview2_flags_active {
+                            "Active"
+                        } else {
+                            "Not set"
+                        },
+                        wa.webview2_flags_active,
+                        "Disables timer & occlusion throttling flags",
+                    ),
+                    (
+                        "Background Access",
+                        if wa.uwp_bg_active {
+                            "Allowed"
+                        } else if wa.installed_pfns.is_empty() {
+                            "N/A"
+                        } else {
+                            "Restricted"
+                        },
+                        uwp_ok,
+                        uwp_sub.as_str(),
+                    ),
+                ];
+                for (idx, (title_s, state_s, ok, sub)) in tiles.into_iter().enumerate() {
+                    Frame::new()
+                        .fill(panel())
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if ok { emerald_border() } else { border() },
+                        ))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::same(10))
+                        .show(&mut cols[idx], |ui| {
+                            ui.set_min_height(74.0);
+                            ui.set_min_width(ui.available_width());
+                            small(ui, title_s);
+                            ui.label(
+                                RichText::new(state_s)
+                                    .size(14.5)
+                                    .strong()
+                                    .color(if ok { emerald() } else { amber() }),
+                            );
+                            small(ui, sub);
+                        });
+                }
+            });
 
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                let primary_label = if cfg!(windows) {
-                    if wa.is_protected_fully {
-                        "Re-apply & Restart WhatsApp"
-                    } else {
-                        "Fix WhatsApp Permanently"
-                    }
+                let primary_label = if wa.is_protected_fully {
+                    "Re-apply & Restart WhatsApp"
                 } else {
-                    "Enable Live Guard for WhatsApp"
+                    "Fix WhatsApp Permanently"
                 };
                 if ui
                     .add_enabled(
                         !self.snap.busy,
-                        egui::Button::new(RichText::new(primary_label).strong().color(Color32::WHITE))
-                            .fill(whatsapp_green())
-                            .stroke(Stroke::NONE)
-                            .corner_radius(CornerRadius::same(8))
-                            .min_size(Vec2::new(180.0, 36.0)),
+                        egui::Button::new(
+                            RichText::new(primary_label).strong().color(Color32::WHITE),
+                        )
+                        .fill(whatsapp_green())
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(8))
+                        .min_size(Vec2::new(190.0, 36.0)),
                     )
                     .clicked()
                 {
@@ -2573,15 +2641,18 @@ impl App {
                         restart: self.wa_restart,
                     });
                 }
-                if cfg!(windows) {
-                    ui.checkbox(&mut self.wa_restart, "Restart WhatsApp to apply immediately");
-                    if wa.ifeo_active || wa.webview2_flags_active || wa.uwp_bg_active {
-                        if ui.button("Revert Fix").clicked() {
-                            self.send(Command::RevertWhatsApp);
-                        }
+                ui.checkbox(&mut self.wa_restart, "Restart WhatsApp to apply immediately");
+                if wa.ifeo_active || wa.webview2_flags_active || wa.uwp_bg_active {
+                    if ui.button("Revert Fix").clicked() {
+                        self.send(Command::RevertWhatsApp);
                     }
                 }
             });
+            ui.add_space(3.0);
+            small(
+                ui,
+                "Prompts for Administrator permission once to apply the permanent Windows policy. Use Revert Fix anytime to undo.",
+            );
         });
 
         ui.add_space(14.0);
@@ -2590,7 +2661,7 @@ impl App {
         ui.label(RichText::new("Quick-add popular apps").size(16.5).strong());
         small(
             ui,
-            "Click any app to guard it immediately against Efficiency Mode throttling.",
+            "Exempt an app immediately so Windows keeps it responsive in the background.",
         );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
@@ -2629,10 +2700,14 @@ impl App {
         // Add Any App Card
         card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Protect any application").size(17.5).strong());
+            ui.label(
+                RichText::new("Disable Efficiency Mode for any app")
+                    .size(17.5)
+                    .strong(),
+            );
             small(
                 ui,
-                "Choose a running app on your laptop or enter any executable name to keep it out of Efficiency Mode.",
+                "Pick any running app on your computer or enter an executable name to exempt it from Windows EcoQoS throttling.",
             );
             ui.add_space(8.0);
 
@@ -2699,15 +2774,12 @@ impl App {
                             .hint_text("e.g. obs64.exe")
                             .desired_width(ui.available_width()),
                     );
-                    #[cfg(windows)]
-                    {
-                        small(ui, "UWP / Store package keyword (optional)");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.app_pattern)
-                                .hint_text("Optional, e.g. WhatsApp or MSTeams")
-                                .desired_width(ui.available_width()),
-                        );
-                    }
+                    small(ui, "UWP / Store package keyword (optional)");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.app_pattern)
+                            .hint_text("Optional, e.g. WhatsApp or MSTeams")
+                            .desired_width(ui.available_width()),
+                    );
                     ui.add_space(4.0);
                     small(ui, "Target CPU priority");
                     ui.horizontal(|ui| {
@@ -2728,16 +2800,13 @@ impl App {
                     });
                     ui.add_space(4.0);
                     ui.checkbox(&mut self.app_live, "Keep EcoQoS cleared automatically (Live Guard)");
-                    #[cfg(windows)]
-                    {
-                        ui.checkbox(&mut self.app_webview2, "Also guard child WebView2 processes");
-                        ui.checkbox(
-                            &mut self.app_permanent,
-                            "Apply permanent Windows IFEO policy now (prompts UAC)",
-                        );
-                    }
+                    ui.checkbox(&mut self.app_webview2, "Also exempt child WebView2 processes");
+                    ui.checkbox(
+                        &mut self.app_permanent,
+                        "Apply permanent Windows IFEO policy now (prompts UAC)",
+                    );
                     ui.add_space(6.0);
-                    if primary_btn(ui, "Add & Protect App").clicked() {
+                    if primary_btn(ui, "Add Exemption").clicked() {
                         let exes = ecoguard::normalize_exe_list(&self.app_exe);
                         if exes.is_empty() {
                             self.local_error =
@@ -2781,7 +2850,7 @@ impl App {
         ui.add_space(14.0);
         ui.label(
             RichText::new(format!(
-                "Guarded applications ({})",
+                "Exempted applications ({})",
                 self.snap.protected_apps.len()
             ))
             .size(17.5)
@@ -2794,7 +2863,7 @@ impl App {
                 ui.set_min_width(ui.available_width());
                 small(
                     ui,
-                    "No applications guarded yet. Click 'Fix WhatsApp Permanently' or pick any app above.",
+                    "No applications exempted yet. Click 'Fix WhatsApp Permanently' or pick any app above.",
                 );
             });
         } else {
@@ -2859,17 +2928,12 @@ impl App {
                                     remove_policy: ifeo,
                                 });
                             }
-                            #[cfg(windows)]
-                            {
-                                if ifeo {
-                                    if ui.button("Remove Policy").clicked() {
-                                        self.send(Command::RemoveAppPermanentPolicy(
-                                            app.name.clone(),
-                                        ));
-                                    }
-                                } else if ui.button("Apply Permanent").clicked() {
-                                    self.send(Command::ApplyAppPermanentPolicy(app.name.clone()));
+                            if ifeo {
+                                if ui.button("Remove Policy").clicked() {
+                                    self.send(Command::RemoveAppPermanentPolicy(app.name.clone()));
                                 }
+                            } else if ui.button("Apply Permanent").clicked() {
+                                self.send(Command::ApplyAppPermanentPolicy(app.name.clone()));
                             }
                             let mut live = app.live_guard;
                             if switch(
@@ -3074,7 +3138,11 @@ impl App {
             (
                 "heavy_work",
                 "Heavy Workload",
-                "Performance profile · Max refresh rate · Clear App Guard throttling",
+                if cfg!(windows) {
+                    "Performance profile · Max refresh rate · Clear Efficiency Mode"
+                } else {
+                    "Performance profile · Max refresh rate"
+                },
             ),
         ];
 
@@ -3742,89 +3810,104 @@ impl eframe::App for App {
                     detail: "Panel refresh rates supported at current resolution (Hz).",
                 },
             ];
-            let wa = ecoguard::whatsapp_app();
-            let discord = ProtectedApp {
-                name: "Discord".into(),
-                executables: vec!["discord.exe".into()],
-                package_pattern: String::new(),
-                include_webview2: false,
-                priority: "normal".into(),
-                live_guard: true,
-                permanent_policy: false,
-            };
-            let teams = ProtectedApp {
-                name: "Microsoft Teams".into(),
-                executables: vec!["ms-teams.exe".into()],
-                package_pattern: "MSTeams".into(),
-                include_webview2: true,
-                priority: "normal".into(),
-                live_guard: true,
-                permanent_policy: true,
-            };
-            self.snap.protected_apps = vec![wa, discord, teams];
-            self.snap.app_guard_statuses = vec![
-                ecoguard::AppGuardStatus {
-                    name: "WhatsApp Desktop".into(),
+            #[cfg(windows)]
+            {
+                let wa = ecoguard::whatsapp_app();
+                let discord = ProtectedApp {
+                    name: "Discord".into(),
+                    executables: vec!["discord.exe".into()],
+                    package_pattern: String::new(),
+                    include_webview2: false,
+                    priority: "normal".into(),
+                    live_guard: true,
+                    permanent_policy: false,
+                };
+                let teams = ProtectedApp {
+                    name: "Microsoft Teams".into(),
+                    executables: vec!["ms-teams.exe".into()],
+                    package_pattern: "MSTeams".into(),
+                    include_webview2: true,
+                    priority: "normal".into(),
+                    live_guard: true,
+                    permanent_policy: true,
+                };
+                self.snap.protected_apps = vec![wa, discord, teams];
+                self.snap.app_guard_statuses = vec![
+                    ecoguard::AppGuardStatus {
+                        name: "WhatsApp Desktop".into(),
+                        running_count: 1,
+                        webview2_count: 7,
+                        ifeo_active: true,
+                        uwp_bg_active: true,
+                        webview2_flags_active: true,
+                    },
+                    ecoguard::AppGuardStatus {
+                        name: "Discord".into(),
+                        running_count: 4,
+                        webview2_count: 0,
+                        ifeo_active: false,
+                        uwp_bg_active: false,
+                        webview2_flags_active: false,
+                    },
+                    ecoguard::AppGuardStatus {
+                        name: "Microsoft Teams".into(),
+                        running_count: 2,
+                        webview2_count: 5,
+                        ifeo_active: true,
+                        uwp_bg_active: true,
+                        webview2_flags_active: true,
+                    },
+                ];
+                self.snap.whatsapp_status = ecoguard::WhatsAppStatus {
+                    installed_pfns: vec!["5319275A.WhatsAppDesktop_cv1g1gvanyjgm".into()],
                     running_count: 1,
                     webview2_count: 7,
+                    live_guard_enabled: true,
                     ifeo_active: true,
-                    uwp_bg_active: true,
                     webview2_flags_active: true,
-                },
-                ecoguard::AppGuardStatus {
-                    name: "Discord".into(),
-                    running_count: 4,
-                    webview2_count: 0,
-                    ifeo_active: false,
-                    uwp_bg_active: false,
-                    webview2_flags_active: false,
-                },
-                ecoguard::AppGuardStatus {
-                    name: "Microsoft Teams".into(),
-                    running_count: 2,
-                    webview2_count: 5,
-                    ifeo_active: true,
                     uwp_bg_active: true,
-                    webview2_flags_active: true,
-                },
-            ];
-            self.snap.whatsapp_status = ecoguard::WhatsAppStatus {
-                installed_pfns: vec!["5319275A.WhatsAppDesktop_cv1g1gvanyjgm".into()],
-                running_count: 1,
-                webview2_count: 7,
-                live_guard_enabled: true,
-                ifeo_active: true,
-                webview2_flags_active: true,
-                uwp_bg_active: true,
-                is_protected_fully: true,
-                platform_note: String::new(),
-            };
-            self.snap.running_apps = vec![
-                ecoguard::RunningAppInfo {
-                    exe: "chrome.exe".into(),
-                    count: 12,
-                },
-                ecoguard::RunningAppInfo {
-                    exe: "code.exe".into(),
-                    count: 6,
-                },
-                ecoguard::RunningAppInfo {
-                    exe: "discord.exe".into(),
-                    count: 4,
-                },
-                ecoguard::RunningAppInfo {
-                    exe: "ms-teams.exe".into(),
-                    count: 2,
-                },
-                ecoguard::RunningAppInfo {
-                    exe: "spotify.exe".into(),
-                    count: 5,
-                },
-                ecoguard::RunningAppInfo {
-                    exe: "whatsapp.exe".into(),
-                    count: 1,
-                },
-            ];
+                    is_protected_fully: true,
+                };
+                self.snap.running_apps = vec![
+                    ecoguard::RunningAppInfo {
+                        exe: "chrome.exe".into(),
+                        count: 12,
+                    },
+                    ecoguard::RunningAppInfo {
+                        exe: "code.exe".into(),
+                        count: 6,
+                    },
+                    ecoguard::RunningAppInfo {
+                        exe: "discord.exe".into(),
+                        count: 4,
+                    },
+                    ecoguard::RunningAppInfo {
+                        exe: "ms-teams.exe".into(),
+                        count: 2,
+                    },
+                    ecoguard::RunningAppInfo {
+                        exe: "spotify.exe".into(),
+                        count: 5,
+                    },
+                    ecoguard::RunningAppInfo {
+                        exe: "whatsapp.exe".into(),
+                        count: 1,
+                    },
+                ];
+            }
+            #[cfg(not(windows))]
+            {
+                self.snap.running_apps = vec![
+                    crate::ecoguard::RunningAppInfo {
+                        exe: "chrome".into(),
+                        count: 8,
+                    },
+                    crate::ecoguard::RunningAppInfo {
+                        exe: "code".into(),
+                        count: 4,
+                    },
+                ];
+            }
             self.snap.awake = crate::tools::AwakeStatus {
                 mode: AwakeMode::KeepDisplayOn,
                 deadline: None,
@@ -3922,7 +4005,8 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().show(ui, |ui| match self.page {
                     Page::Overview => self.overview(ui),
                     Page::Hardware => self.hardware(ui),
-                    Page::AppGuard => self.app_guard(ui),
+                    #[cfg(windows)]
+                    Page::EfficiencyMode => self.efficiency_mode(ui),
                     Page::Tools => self.tools(ui),
                     Page::Automation => self.automation(ui),
                     Page::Settings => self.settings(ui),

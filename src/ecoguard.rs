@@ -1,5 +1,13 @@
+#[cfg(windows)]
 use std::{fs, path::Path};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningAppInfo {
+    pub exe: String,
+    pub count: usize,
+}
+
+#[cfg(windows)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProtectedApp {
     pub name: String,
@@ -11,6 +19,7 @@ pub struct ProtectedApp {
     pub permanent_policy: bool,
 }
 
+#[cfg(windows)]
 #[derive(Clone, Debug, Default)]
 pub struct AppGuardStatus {
     pub name: String,
@@ -21,6 +30,7 @@ pub struct AppGuardStatus {
     pub webview2_flags_active: bool,
 }
 
+#[cfg(windows)]
 #[derive(Clone, Debug, Default)]
 pub struct WhatsAppStatus {
     pub installed_pfns: Vec<String>,
@@ -31,15 +41,9 @@ pub struct WhatsAppStatus {
     pub webview2_flags_active: bool,
     pub uwp_bg_active: bool,
     pub is_protected_fully: bool,
-    pub platform_note: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RunningAppInfo {
-    pub exe: String,
-    pub count: usize,
-}
-
+#[cfg(windows)]
 pub const WEBVIEW2_FLAGS: &[&str] = &[
     "--disable-features=UseEcoQoSForBackgroundProcess,CalculateNativeWinOcclusion",
     "--disable-background-timer-throttling",
@@ -47,6 +51,7 @@ pub const WEBVIEW2_FLAGS: &[&str] = &[
     "--disable-renderer-backgrounding",
 ];
 
+#[cfg(windows)]
 pub fn whatsapp_app() -> ProtectedApp {
     ProtectedApp {
         name: "WhatsApp Desktop".into(),
@@ -59,6 +64,7 @@ pub fn whatsapp_app() -> ProtectedApp {
     }
 }
 
+#[cfg(windows)]
 pub fn presets() -> Vec<ProtectedApp> {
     vec![
         ProtectedApp {
@@ -179,6 +185,7 @@ pub fn normalize_exe_list(raw: &str) -> Vec<String> {
     out
 }
 
+#[cfg(windows)]
 pub fn priority_dword(priority: &str) -> u32 {
     match priority {
         "above_normal" => 6,
@@ -187,6 +194,7 @@ pub fn priority_dword(priority: &str) -> u32 {
     }
 }
 
+#[cfg(windows)]
 pub fn merge_webview2_flags(existing: &str) -> String {
     let mut tokens: Vec<String> = existing
         .split_whitespace()
@@ -201,6 +209,7 @@ pub fn merge_webview2_flags(existing: &str) -> String {
     tokens.join(" ")
 }
 
+#[cfg(windows)]
 pub fn strip_webview2_flags(existing: &str) -> String {
     existing
         .split_whitespace()
@@ -211,11 +220,13 @@ pub fn strip_webview2_flags(existing: &str) -> String {
         .join(" ")
 }
 
+#[cfg(windows)]
 pub fn has_all_webview2_flags(existing: &str) -> bool {
     let tokens: Vec<&str> = existing.split_whitespace().collect();
     WEBVIEW2_FLAGS.iter().all(|flag| tokens.contains(flag))
 }
 
+#[cfg(windows)]
 pub fn parse_pfn_from_full_name(full_name: &str) -> Option<String> {
     let trimmed = full_name.trim();
     let first = trimmed.find('_')?;
@@ -231,10 +242,12 @@ pub fn parse_pfn_from_full_name(full_name: &str) -> Option<String> {
     Some(format!("{name}_{publisher}"))
 }
 
+#[cfg(windows)]
 fn clean_field(s: &str) -> String {
     s.replace(['\t', '\r', '\n'], " ").trim().to_string()
 }
 
+#[cfg(windows)]
 impl ProtectedApp {
     pub fn line(&self) -> String {
         let name = clean_field(&self.name);
@@ -278,6 +291,7 @@ impl ProtectedApp {
     }
 }
 
+#[cfg(windows)]
 pub fn load(path: &Path) -> Vec<ProtectedApp> {
     fs::read_to_string(path)
         .unwrap_or_default()
@@ -286,6 +300,7 @@ pub fn load(path: &Path) -> Vec<ProtectedApp> {
         .collect()
 }
 
+#[cfg(windows)]
 pub fn save(path: &Path, apps: &[ProtectedApp]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -1262,7 +1277,6 @@ mod platform {
             webview2_flags_active: wv_flags_active,
             uwp_bg_active: wa_uwp,
             is_protected_fully,
-            platform_note: String::new(),
         };
 
         (wa_status, statuses)
@@ -1272,143 +1286,40 @@ mod platform {
 #[cfg(not(windows))]
 mod platform {
     use super::*;
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, fs};
 
     extern "C" {
         fn geteuid() -> u32;
-        fn setpriority(which: i32, who: u32, prio: i32) -> i32;
     }
 
     pub fn is_elevated() -> bool {
         unsafe { geteuid() == 0 }
     }
 
-    fn linux_processes() -> Vec<(u32, String)> {
-        let mut out = Vec::new();
+    pub fn running_apps() -> Vec<RunningAppInfo> {
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         let Ok(entries) = fs::read_dir("/proc") else {
-            return out;
+            return vec![];
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
             let Some(pid_str) = name.to_str() else {
                 continue;
             };
-            let Ok(pid) = pid_str.parse::<u32>() else {
+            if pid_str.parse::<u32>().is_err() {
                 continue;
-            };
+            }
             if let Ok(comm) = fs::read_to_string(entry.path().join("comm")) {
                 let exe = comm.trim().to_ascii_lowercase();
                 if !exe.is_empty() {
-                    out.push((pid, exe));
+                    *counts.entry(exe).or_insert(0) += 1;
                 }
             }
-        }
-        out
-    }
-
-    pub fn running_apps() -> Vec<RunningAppInfo> {
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        for (_, exe) in linux_processes() {
-            *counts.entry(exe).or_insert(0) += 1;
         }
         counts
             .into_iter()
             .map(|(exe, count)| RunningAppInfo { exe, count })
             .collect()
-    }
-
-    pub fn clear_live_throttling(apps: &[ProtectedApp]) -> usize {
-        if !apps.iter().any(|a| a.live_guard) {
-            return 0;
-        }
-        let procs = linux_processes();
-        let mut count = 0;
-        for (pid, exe) in procs {
-            if let Some(app) = apps.iter().find(|a| {
-                a.live_guard
-                    && a.executables
-                        .iter()
-                        .any(|t| t.trim_end_matches(".exe") == exe)
-            }) {
-                let nice = match app.priority.as_str() {
-                    "high" => -5,
-                    "above_normal" => -2,
-                    _ => 0,
-                };
-                if unsafe { setpriority(0, pid, nice) } == 0 {
-                    count += 1;
-                }
-            }
-        }
-        count
-    }
-
-    pub fn apply_machine_policy_direct(
-        _exes: &[String],
-        _priority_val: u32,
-        _set_webview2: bool,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn remove_machine_policy_direct(
-        _exes: &[String],
-        _remove_webview2: bool,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn apply_permanent_app(
-        app: &ProtectedApp,
-        _restart_whatsapp: bool,
-    ) -> Result<String, String> {
-        let count = clear_live_throttling(std::slice::from_ref(app));
-        Ok(format!(
-            "Linux scheduling guard active for {} ({count} matching processes updated).",
-            app.name
-        ))
-    }
-
-    pub fn remove_permanent_app(
-        app: &ProtectedApp,
-        _remove_webview2: bool,
-    ) -> Result<String, String> {
-        Ok(format!("Removed guard policy for {}.", app.name))
-    }
-
-    pub fn inspect_all(apps: &[ProtectedApp]) -> (WhatsAppStatus, Vec<AppGuardStatus>) {
-        let procs = linux_processes();
-        let statuses = apps
-            .iter()
-            .map(|app| {
-                let running_count = procs
-                    .iter()
-                    .filter(|(_, exe)| {
-                        app.executables
-                            .iter()
-                            .any(|t| t.trim_end_matches(".exe") == exe)
-                    })
-                    .count();
-                AppGuardStatus {
-                    name: app.name.clone(),
-                    running_count,
-                    webview2_count: 0,
-                    ifeo_active: false,
-                    uwp_bg_active: false,
-                    webview2_flags_active: false,
-                }
-            })
-            .collect();
-        let wa_live = apps
-            .iter()
-            .find(|a| a.package_pattern.eq_ignore_ascii_case("whatsapp"))
-            .is_some_and(|a| a.live_guard);
-        let wa_status = WhatsAppStatus {
-            live_guard_enabled: wa_live,
-            platform_note: "Windows Efficiency Mode (EcoQoS) is Windows-specific. On Linux, PulseControl monitors listed apps and maintains process scheduling priority.".into(),
-            ..WhatsAppStatus::default()
-        };
-        (wa_status, statuses)
     }
 }
 
@@ -1440,8 +1351,13 @@ mod tests {
         assert_eq!(normalize_exe(r"C:\bad\app.exe"), None);
         assert_eq!(normalize_exe("../evil.exe"), None);
         assert_eq!(normalize_exe("bad\tapp.exe"), None);
+        assert_eq!(
+            normalize_exe_list("a.exe, b.exe; a.exe"),
+            vec!["a.exe".to_string(), "b.exe".to_string()]
+        );
     }
 
+    #[cfg(windows)]
     #[test]
     fn webview2_flag_merge_and_strip() {
         let legacy = "--custom-flag=1 --disable-features=UseEcoQoSForBackgroundProcess --disable-background-timer-throttling";
@@ -1468,6 +1384,7 @@ mod tests {
         assert!(!has_all_webview2_flags(&stripped));
     }
 
+    #[cfg(windows)]
     #[test]
     fn pfn_parsing() {
         assert_eq!(
@@ -1477,6 +1394,7 @@ mod tests {
         assert_eq!(parse_pfn_from_full_name("InvalidNoUnderscore"), None);
     }
 
+    #[cfg(windows)]
     #[test]
     fn tsv_roundtrip() {
         let mut dir = std::env::temp_dir();
