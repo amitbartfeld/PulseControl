@@ -1,0 +1,86 @@
+name: Linux release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag with a draft or published release
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  package:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Native desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libxinerama-dev xvfb xauth file patchelf
+      - name: Build and test release
+        run: |
+          rustup toolchain install stable --profile minimal
+          cargo +stable build --release --locked
+          cargo +stable test --release --locked
+          ./target/release/pulsecontrol probe
+      - name: Native window smoke test (Mesa / Xvfb)
+        run: |
+          set +e
+          XDG_CONFIG_HOME="$(mktemp -d)" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 10s ./target/release/pulsecontrol
+          status=$?
+          set -e
+          test "$status" = 124
+      - name: Package portable Linux release
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist "dist/PulseControl-linux-$ARCH"
+          payload="dist/PulseControl-linux-$ARCH"
+          cp target/release/pulsecontrol "$payload/"
+          cp README.md ThirdPartyNotices.zip "$payload/"
+          test ! -f LICENSE || cp LICENSE "$payload/"
+          cp assets/PulseControl.png packaging/linux/pulsecontrol.desktop packaging/linux/install.sh packaging/linux/uninstall.sh "$payload/"
+          chmod +x "$payload/"*.sh "$payload/pulsecontrol"
+          tar -C dist -czf "dist/PulseControl-linux-$ARCH.tar.gz" "PulseControl-linux-$ARCH"
+          file "$payload/pulsecontrol"
+      - name: Build and smoke-test AppImage
+        continue-on-error: true
+        env:
+          ARCH: ${{ matrix.arch }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          set -e
+          tool="$RUNNER_TEMP/linuxdeploy.AppImage"
+          curl --fail --location --retry 3 -o "$tool" "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$ARCH.AppImage"
+          chmod +x "$tool"
+          export OUTPUT="$RUNNER_TEMP/PulseControl-linux-$ARCH.AppImage"
+          "$tool" --appdir AppDir --executable target/release/pulsecontrol --desktop-file packaging/linux/pulsecontrol.desktop --icon-file assets/PulseControl.png --output appimage
+          test -s "$OUTPUT"
+          chmod +x "$OUTPUT"
+          if ! "$OUTPUT" probe; then rm -f "$OUTPUT"; exit 1; fi
+          set +e
+          XDG_CONFIG_HOME="$(mktemp -d)" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 15s "$OUTPUT"
+          status=$?
+          set -e
+          if [ "$status" != 124 ]; then rm -f "$OUTPUT"; exit 1; fi
+          mv "$OUTPUT" "dist/PulseControl-linux-$ARCH.AppImage"
+      - name: Attach verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          assets=("dist/PulseControl-linux-$ARCH.tar.gz")
+          if [ -f "dist/PulseControl-linux-$ARCH.AppImage" ]; then assets+=("dist/PulseControl-linux-$ARCH.AppImage"); fi
+          gh release upload "$TAG" "${assets[@]}" --clobber

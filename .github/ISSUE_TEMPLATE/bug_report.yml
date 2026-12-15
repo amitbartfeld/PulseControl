@@ -1,0 +1,28 @@
+name: Bug report
+description: Report a reproducible issue with PulseControl
+title: "[Bug]: "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: PulseControl version
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Laptop model and operating system
+      placeholder: Lenovo Yoga 7 / Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps and expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: Copy from Settings and review for sensitive information before posting.

@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest a new control, integration or workflow
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should PulseControl do?
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device / OS (if relevant)
