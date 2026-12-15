@@ -6,13 +6,6 @@ pub enum ThemeMode {
     Dark,
 }
 impl ThemeMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::System => "System",
-            Self::Light => "Light",
-            Self::Dark => "Dark",
-        }
-    }
     pub fn parse(s: &str) -> Self {
         match s {
             "light" => Self::Light,

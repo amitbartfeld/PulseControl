@@ -4,101 +4,109 @@ use crate::{
     engine::{self, Command, Snapshot},
     prefs::{self, Preferences, ThemeMode},
     rules::Rule,
+    smart::Features,
     tools::{AwakeMode, QuickAction},
 };
 use eframe::egui::{
-    self, Color32, CornerRadius, Frame, Margin, RichText, Shadow, Stroke, Vec2, ViewportCommand,
+    self, Align, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Layout,
+    Margin, Painter, Rect, Response, RichText, Sense, Shadow, Stroke, StrokeKind, Ui, Vec2,
+    ViewportCommand,
 };
 use std::sync::mpsc::{Receiver, Sender};
+use std::time::{Duration, Instant};
+
+// ───────────────────────────── Palette ─────────────────────────────
+//
+// Warm neutrals with a single accent. Dark mode uses a lime "signal" accent,
+// light mode uses ink-black primary actions with a deep olive accent.
 
 thread_local! {
     static DARK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-fn themed(light: [u8; 3], dark: [u8; 3]) -> Color32 {
-    let c = if DARK.with(|v| v.get()) { dark } else { light };
-    Color32::from_rgb(c[0], c[1], c[2])
+    static REDUCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn is_dark() -> bool {
     DARK.with(|v| v.get())
 }
+fn reduced() -> bool {
+    REDUCE.with(|v| v.get())
+}
+fn themed(light: [u8; 3], dark: [u8; 3]) -> Color32 {
+    let c = if is_dark() { dark } else { light };
+    Color32::from_rgb(c[0], c[1], c[2])
+}
 
 fn bg() -> Color32 {
-    themed([242, 245, 250], [13, 17, 25])
+    themed([246, 245, 242], [16, 16, 18])
 }
 fn sidebar_bg() -> Color32 {
-    themed([255, 255, 255], [18, 23, 35])
+    themed([239, 238, 234], [11, 11, 13])
 }
-fn panel() -> Color32 {
-    themed([255, 255, 255], [23, 30, 46])
+fn surface() -> Color32 {
+    themed([255, 255, 255], [23, 23, 26])
 }
-fn surface_alt() -> Color32 {
-    themed([244, 247, 252], [29, 37, 56])
+fn raised() -> Color32 {
+    themed([242, 241, 237], [33, 33, 37])
 }
-fn border() -> Color32 {
-    themed([220, 227, 240], [37, 48, 72])
+fn track() -> Color32 {
+    themed([235, 233, 228], [30, 30, 34])
 }
-fn accent() -> Color32 {
-    themed([49, 88, 216], [91, 134, 255])
+fn thumb() -> Color32 {
+    themed([255, 255, 255], [52, 52, 58])
 }
-fn primary_fill() -> Color32 {
-    themed([49, 88, 216], [67, 110, 242])
+fn nav_highlight() -> Color32 {
+    themed([228, 226, 220], [29, 29, 33])
 }
-fn primary_text() -> Color32 {
-    Color32::WHITE
+fn line() -> Color32 {
+    themed([229, 227, 221], [37, 37, 42])
 }
-fn smart_bg() -> Color32 {
-    themed([235, 241, 255], [23, 34, 58])
+fn line_strong() -> Color32 {
+    themed([208, 205, 198], [62, 62, 68])
 }
-fn smart_border() -> Color32 {
-    themed([190, 208, 250], [49, 73, 122])
-}
-fn emerald() -> Color32 {
-    themed([19, 154, 99], [44, 201, 138])
-}
-fn emerald_bg() -> Color32 {
-    themed([235, 249, 241], [20, 42, 35])
-}
-fn emerald_border() -> Color32 {
-    themed([179, 230, 201], [34, 84, 64])
-}
-#[cfg(windows)]
-fn whatsapp_green() -> Color32 {
-    themed([22, 158, 78], [37, 211, 102])
-}
-fn amber() -> Color32 {
-    themed([196, 118, 10], [244, 169, 56])
-}
-fn amber_bg() -> Color32 {
-    themed([254, 246, 230], [46, 36, 20])
-}
-fn amber_border() -> Color32 {
-    themed([238, 210, 156], [94, 72, 32])
-}
-fn coral() -> Color32 {
-    themed([209, 60, 68], [239, 100, 107])
-}
-fn coral_bg() -> Color32 {
-    themed([253, 238, 239], [52, 25, 29])
-}
-fn coral_border() -> Color32 {
-    themed([240, 188, 191], [108, 44, 49])
-}
-fn text_color() -> Color32 {
-    themed([18, 28, 48], [237, 242, 251])
+fn text() -> Color32 {
+    themed([27, 26, 23], [236, 236, 239])
 }
 fn muted() -> Color32 {
-    themed([90, 107, 132], [143, 158, 184])
+    themed([106, 102, 94], [150, 150, 159])
 }
-fn button_bg() -> Color32 {
-    themed([239, 243, 249], [31, 40, 61])
+fn faint() -> Color32 {
+    themed([158, 154, 146], [100, 100, 108])
 }
-fn hover_bg() -> Color32 {
-    themed([226, 234, 248], [41, 53, 80])
+fn accent() -> Color32 {
+    themed([72, 118, 12], [197, 240, 74])
 }
-fn selected_bg() -> Color32 {
-    themed([220, 231, 253], [38, 56, 94])
+fn accent_soft() -> Color32 {
+    themed([236, 243, 222], [35, 42, 20])
+}
+fn primary_fill() -> Color32 {
+    themed([27, 26, 23], [197, 240, 74])
+}
+fn on_primary() -> Color32 {
+    themed([255, 255, 255], [17, 19, 9])
+}
+fn warn() -> Color32 {
+    themed([176, 104, 8], [240, 182, 72])
+}
+fn bad() -> Color32 {
+    themed([190, 48, 48], [242, 112, 104])
+}
+#[cfg(windows)]
+fn wa_green() -> Color32 {
+    themed([22, 150, 74], [37, 211, 102])
+}
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgba_premultiplied(
+        l(a.r(), b.r()),
+        l(a.g(), b.g()),
+        l(a.b(), b.b()),
+        l(a.a(), b.a()),
+    )
+}
+fn alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
 fn apply_theme(ctx: &egui::Context, dark: bool) {
@@ -113,26 +121,58 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
     } else {
         egui::Visuals::light()
     };
+    let r8 = CornerRadius::same(8);
     v.panel_fill = bg();
-    v.window_fill = panel();
-    v.extreme_bg_color = surface_alt();
-    v.faint_bg_color = surface_alt();
-    v.override_text_color = Some(text_color());
-    v.widgets.noninteractive.bg_fill = panel();
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border());
-    v.widgets.inactive.bg_fill = button_bg();
-    v.widgets.inactive.weak_bg_fill = button_bg();
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border());
-    v.widgets.hovered.bg_fill = hover_bg();
-    v.widgets.hovered.weak_bg_fill = hover_bg();
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, accent());
+    v.window_fill = surface();
+    v.window_stroke = Stroke::new(1.0_f32, line());
+    v.window_corner_radius = CornerRadius::same(10);
+    v.menu_corner_radius = CornerRadius::same(8);
+    v.window_shadow = Shadow {
+        offset: [0, 6],
+        blur: 24,
+        spread: 0,
+        color: Color32::from_black_alpha(if dark { 90 } else { 28 }),
+    };
+    v.popup_shadow = v.window_shadow;
+    v.extreme_bg_color = themed([251, 250, 248], [19, 19, 22]);
+    v.faint_bg_color = raised();
+    v.code_bg_color = track();
+    v.override_text_color = Some(text());
+    v.hyperlink_color = accent();
+    v.interact_cursor = Some(CursorIcon::PointingHand);
+    v.slider_trailing_fill = true;
+    v.text_cursor.stroke = Stroke::new(2.0_f32, accent());
+
+    v.widgets.noninteractive.bg_fill = surface();
+    v.widgets.noninteractive.weak_bg_fill = surface();
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, line());
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text());
+    v.widgets.noninteractive.corner_radius = r8;
+
+    v.widgets.inactive.bg_fill = raised();
+    v.widgets.inactive.weak_bg_fill = raised();
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, line());
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text());
+    v.widgets.inactive.corner_radius = r8;
+
+    let hover = mix(raised(), line_strong(), 0.45);
+    v.widgets.hovered.bg_fill = hover;
+    v.widgets.hovered.weak_bg_fill = hover;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, line_strong());
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, text());
+    v.widgets.hovered.corner_radius = r8;
     v.widgets.hovered.expansion = 0.0;
-    v.widgets.active.bg_fill = selected_bg();
+
+    v.widgets.active.bg_fill = line_strong();
+    v.widgets.active.weak_bg_fill = line_strong();
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, line_strong());
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, text());
+    v.widgets.active.corner_radius = r8;
     v.widgets.active.expansion = 0.0;
-    v.widgets.inactive.corner_radius = CornerRadius::same(8);
-    v.widgets.hovered.corner_radius = CornerRadius::same(8);
-    v.widgets.active.corner_radius = CornerRadius::same(8);
-    v.selection.bg_fill = selected_bg();
+
+    v.widgets.open = v.widgets.hovered;
+
+    v.selection.bg_fill = mix(bg(), accent(), if dark { 0.35 } else { 0.25 });
     v.selection.stroke = Stroke::new(1.0_f32, accent());
     ctx.set_visuals(v);
 }
@@ -188,429 +228,878 @@ fn system_fallback() -> bool {
     false
 }
 
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let lerp = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
-    Color32::from_rgb(lerp(a.r(), b.r()), lerp(a.g(), b.g()), lerp(a.b(), b.b()))
+// ───────────────────────────── Type ─────────────────────────────
+
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let base = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for name in ["semibold", "display"] {
+        fonts
+            .families
+            .insert(FontFamily::Name(name.into()), base.clone());
+    }
+    #[cfg(windows)]
+    {
+        let dir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+        for (key, file, family) in [
+            ("segoe", "segoeui.ttf", FontFamily::Proportional),
+            (
+                "segoe_sb",
+                "seguisb.ttf",
+                FontFamily::Name("semibold".into()),
+            ),
+            (
+                "bahnschrift",
+                "bahnschrift.ttf",
+                FontFamily::Name("display".into()),
+            ),
+        ] {
+            if let Ok(bytes) = std::fs::read(format!(r"{dir}\Fonts\{file}")) {
+                fonts
+                    .font_data
+                    .insert(key.into(), egui::FontData::from_owned(bytes).into());
+                fonts
+                    .families
+                    .entry(family)
+                    .or_default()
+                    .insert(0, key.into());
+            }
+        }
+    }
+    ctx.set_fonts(fonts);
 }
+
+fn f_body(size: f32) -> FontId {
+    FontId::proportional(size)
+}
+fn f_semi(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("semibold".into()))
+}
+fn f_disp(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("display".into()))
+}
+
+fn text_label(ui: &mut Ui, s: impl Into<String>, font: FontId, color: Color32) -> Response {
+    ui.add(
+        egui::Label::new(RichText::new(s.into()).font(font).color(color))
+            .selectable(false)
+            .wrap(),
+    )
+}
+fn para(ui: &mut Ui, s: impl Into<String>) -> Response {
+    text_label(ui, s, f_body(13.0), muted())
+}
+fn caption(ui: &mut Ui, s: impl Into<String>) -> Response {
+    text_label(ui, s, f_body(12.0), faint())
+}
+fn strong(ui: &mut Ui, s: impl Into<String>) -> Response {
+    text_label(ui, s, f_semi(14.0), text())
+}
+fn text_width(ui: &Ui, s: &str, font: FontId) -> f32 {
+    ui.fonts(|f| {
+        f.layout_no_wrap(s.to_owned(), font, Color32::WHITE)
+            .size()
+            .x
+    })
+}
+
+// ───────────────────────────── Motion ─────────────────────────────
+
+fn dur(secs: f32) -> f32 {
+    if reduced() {
+        0.0001
+    } else {
+        secs
+    }
+}
+fn ease_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+fn anim_bool(ui: &Ui, id: egui::Id, on: bool, secs: f32) -> f32 {
+    ui.ctx().animate_bool_with_time(id, on, dur(secs))
+}
+
+// ───────────────────────────── Icons ─────────────────────────────
 
 #[derive(Clone, Copy)]
 enum IconKind {
     Home,
-    Hardware,
+    Battery,
+    Chip,
+    Bolt,
     #[cfg(windows)]
     Shield,
-    Tools,
-    Automation,
-    Settings,
+    Sliders,
+    Gear,
     #[cfg(windows)]
     WhatsApp,
-    Leaf,
-    Scale,
-    Flame,
-    Coffee,
-    Memory,
 }
 
-fn paint_icon(ui: &mut egui::Ui, kind: IconKind, size: f32, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    let p = ui.painter();
-    let s = Stroke::new((size * 0.105).max(1.3), color);
+fn draw_icon(p: &Painter, rect: Rect, kind: IconKind, color: Color32) {
+    let size = rect.width();
+    let s = Stroke::new((size * 0.095).max(1.4), color);
     let pt = |x: f32, y: f32| egui::pos2(rect.left() + size * x, rect.top() + size * y);
-
     match kind {
         IconKind::Home => {
-            p.line(vec![pt(0.15, 0.48), pt(0.50, 0.16), pt(0.85, 0.48)], s);
+            p.line(vec![pt(0.16, 0.46), pt(0.50, 0.17), pt(0.84, 0.46)], s);
             p.line(
                 vec![
-                    pt(0.24, 0.44),
-                    pt(0.24, 0.84),
-                    pt(0.76, 0.84),
-                    pt(0.76, 0.44),
+                    pt(0.25, 0.40),
+                    pt(0.25, 0.83),
+                    pt(0.75, 0.83),
+                    pt(0.75, 0.40),
                 ],
                 s,
             );
-            p.line_segment([pt(0.44, 0.84), pt(0.44, 0.60)], s);
-            p.line_segment([pt(0.56, 0.84), pt(0.56, 0.60)], s);
-            p.line_segment([pt(0.44, 0.60), pt(0.56, 0.60)], s);
         }
-        IconKind::Hardware => {
-            let core = egui::Rect::from_min_max(pt(0.26, 0.26), pt(0.74, 0.74));
-            p.rect_stroke(core, CornerRadius::same(2), s, egui::StrokeKind::Middle);
+        IconKind::Battery => {
+            let body = Rect::from_min_max(pt(0.10, 0.28), pt(0.80, 0.72));
+            p.rect_stroke(body, CornerRadius::same(2), s, StrokeKind::Middle);
             p.rect_filled(
-                egui::Rect::from_min_max(pt(0.40, 0.40), pt(0.60, 0.60)),
+                Rect::from_min_max(pt(0.84, 0.42), pt(0.90, 0.58)),
                 CornerRadius::same(1),
                 color,
             );
-            for t in [0.38, 0.62] {
+            p.rect_filled(
+                Rect::from_min_max(pt(0.22, 0.40), pt(0.52, 0.60)),
+                CornerRadius::same(1),
+                color,
+            );
+        }
+        IconKind::Chip => {
+            let core = Rect::from_min_max(pt(0.26, 0.26), pt(0.74, 0.74));
+            p.rect_stroke(core, CornerRadius::same(3), s, StrokeKind::Middle);
+            for t in [0.40, 0.60] {
                 p.line_segment([pt(t, 0.12), pt(t, 0.26)], s);
                 p.line_segment([pt(t, 0.74), pt(t, 0.88)], s);
                 p.line_segment([pt(0.12, t), pt(0.26, t)], s);
                 p.line_segment([pt(0.74, t), pt(0.88, t)], s);
             }
         }
+        IconKind::Bolt => {
+            p.line(
+                vec![
+                    pt(0.56, 0.12),
+                    pt(0.26, 0.54),
+                    pt(0.49, 0.54),
+                    pt(0.44, 0.88),
+                    pt(0.74, 0.46),
+                    pt(0.51, 0.46),
+                    pt(0.56, 0.12),
+                ],
+                s,
+            );
+        }
         #[cfg(windows)]
         IconKind::Shield => {
             p.line(
                 vec![
-                    pt(0.50, 0.14),
-                    pt(0.82, 0.25),
-                    pt(0.78, 0.57),
-                    pt(0.50, 0.86),
-                    pt(0.22, 0.57),
-                    pt(0.18, 0.25),
-                    pt(0.50, 0.14),
+                    pt(0.50, 0.13),
+                    pt(0.80, 0.24),
+                    pt(0.77, 0.56),
+                    pt(0.50, 0.87),
+                    pt(0.23, 0.56),
+                    pt(0.20, 0.24),
+                    pt(0.50, 0.13),
                 ],
                 s,
             );
-            p.line(vec![pt(0.36, 0.50), pt(0.47, 0.61), pt(0.66, 0.39)], s);
         }
-        IconKind::Tools => {
-            for (y, x_dot) in [(0.26, 0.34), (0.50, 0.66), (0.74, 0.42)] {
+        IconKind::Sliders => {
+            for (y, x) in [(0.28, 0.36), (0.50, 0.64), (0.72, 0.44)] {
                 p.line_segment([pt(0.16, y), pt(0.84, y)], s);
-                p.circle_filled(pt(x_dot, y), size * 0.095, color);
-            }
-        }
-        IconKind::Automation => {
-            p.line(
-                vec![
-                    pt(0.57, 0.13),
-                    pt(0.26, 0.53),
-                    pt(0.49, 0.53),
-                    pt(0.43, 0.87),
-                    pt(0.74, 0.47),
-                    pt(0.51, 0.47),
-                    pt(0.57, 0.13),
-                ],
-                s,
-            );
-        }
-        IconKind::Settings => {
-            p.circle_stroke(rect.center(), size * 0.20, s);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let dir = Vec2::new(a.cos(), a.sin());
-                p.line_segment(
-                    [
-                        rect.center() + dir * (size * 0.24),
-                        rect.center() + dir * (size * 0.37),
-                    ],
-                    s,
-                );
-            }
-        }
-        #[cfg(windows)]
-        IconKind::WhatsApp => {
-            p.circle_stroke(pt(0.50, 0.48), size * 0.34, s);
-            p.line(vec![pt(0.26, 0.72), pt(0.18, 0.86), pt(0.36, 0.80)], s);
-            p.line(
-                vec![
-                    pt(0.53, 0.29),
-                    pt(0.40, 0.50),
-                    pt(0.52, 0.50),
-                    pt(0.47, 0.67),
-                    pt(0.61, 0.46),
-                    pt(0.49, 0.46),
-                ],
-                s,
-            );
-        }
-        IconKind::Leaf => {
-            p.line(
-                vec![
-                    pt(0.24, 0.76),
-                    pt(0.24, 0.36),
-                    pt(0.52, 0.18),
-                    pt(0.80, 0.22),
-                    pt(0.76, 0.52),
-                    pt(0.58, 0.76),
-                    pt(0.24, 0.76),
-                ],
-                s,
-            );
-            p.line_segment([pt(0.18, 0.82), pt(0.62, 0.38)], s);
-        }
-        IconKind::Scale => {
-            p.line(
-                vec![
-                    pt(0.14, 0.56),
-                    pt(0.32, 0.56),
-                    pt(0.44, 0.28),
-                    pt(0.56, 0.74),
-                    pt(0.68, 0.44),
-                    pt(0.86, 0.44),
-                ],
-                s,
-            );
-        }
-        IconKind::Flame => {
-            p.line(
-                vec![
-                    pt(0.50, 0.14),
-                    pt(0.74, 0.42),
-                    pt(0.74, 0.66),
-                    pt(0.50, 0.86),
-                    pt(0.26, 0.66),
-                    pt(0.26, 0.46),
-                    pt(0.42, 0.32),
-                    pt(0.50, 0.14),
-                ],
-                s,
-            );
-            p.line(
-                vec![
-                    pt(0.50, 0.48),
-                    pt(0.58, 0.66),
-                    pt(0.42, 0.66),
-                    pt(0.50, 0.48),
-                ],
-                s,
-            );
-        }
-        IconKind::Coffee => {
-            let body = egui::Rect::from_min_max(pt(0.20, 0.42), pt(0.68, 0.82));
-            p.rect_stroke(body, CornerRadius::same(3), s, egui::StrokeKind::Middle);
-            p.line(
-                vec![
-                    pt(0.68, 0.48),
-                    pt(0.82, 0.48),
-                    pt(0.82, 0.68),
-                    pt(0.68, 0.68),
-                ],
-                s,
-            );
-            p.line_segment([pt(0.34, 0.18), pt(0.34, 0.32)], s);
-            p.line_segment([pt(0.52, 0.16), pt(0.52, 0.32)], s);
-        }
-        IconKind::Memory => {
-            let stick = egui::Rect::from_min_max(pt(0.16, 0.30), pt(0.84, 0.66));
-            p.rect_stroke(stick, CornerRadius::same(2), s, egui::StrokeKind::Middle);
-            for x in [0.32, 0.50, 0.68] {
                 p.rect_filled(
-                    egui::Rect::from_min_max(pt(x - 0.05, 0.40), pt(x + 0.05, 0.56)),
+                    Rect::from_center_size(pt(x, y), Vec2::new(size * 0.12, size * 0.22)),
                     CornerRadius::same(1),
                     color,
                 );
             }
-            for x in [0.24, 0.38, 0.50, 0.62, 0.76] {
-                p.line_segment([pt(x, 0.66), pt(x, 0.80)], s);
+        }
+        IconKind::Gear => {
+            let c = rect.center();
+            p.circle_stroke(c, size * 0.17, s);
+            for i in 0..6 {
+                let a = i as f32 * std::f32::consts::TAU / 6.0;
+                let d = Vec2::new(a.cos(), a.sin());
+                p.line_segment([c + d * (size * 0.26), c + d * (size * 0.38)], s);
             }
+        }
+        #[cfg(windows)]
+        IconKind::WhatsApp => {
+            p.circle_stroke(pt(0.52, 0.48), size * 0.33, s);
+            p.line(vec![pt(0.28, 0.70), pt(0.17, 0.86), pt(0.36, 0.79)], s);
         }
     }
 }
 
-fn switch(
-    ui: &mut egui::Ui,
-    id: impl std::hash::Hash,
-    on: bool,
-    tooltip: &str,
-    reduce: bool,
-) -> egui::Response {
-    let (r, response) = ui.allocate_exact_size(Vec2::new(42.0, 24.0), egui::Sense::click());
-    let t =
-        ui.ctx()
-            .animate_bool_with_time(egui::Id::new(id), on, if reduce { 0.001 } else { 0.16 });
-    let fill = mix(border(), accent(), t);
-    ui.painter().rect_filled(r, CornerRadius::same(12), fill);
-    ui.painter().circle_filled(
-        egui::pos2(
-            egui::lerp(r.left() + 12.0..=r.right() - 12.0, t),
-            r.center().y,
-        ),
-        8.8,
-        Color32::WHITE,
-    );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            r.expand(2.0),
-            CornerRadius::same(14),
-            Stroke::new(1.5_f32, accent()),
-            egui::StrokeKind::Outside,
-        );
-    }
-    response.on_hover_text(tooltip)
+fn icon(ui: &mut Ui, kind: IconKind, size: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    draw_icon(ui.painter(), rect, kind, color);
 }
 
-fn card() -> Frame {
+fn logo(ui: &mut Ui, size: f32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let at = |x: f32, y: f32| egui::pos2(r.left() + size * x, r.top() + size * y);
+    ui.painter().add(egui::Shape::line(
+        vec![
+            at(0.02, 0.56),
+            at(0.26, 0.56),
+            at(0.40, 0.18),
+            at(0.58, 0.86),
+            at(0.72, 0.44),
+            at(0.98, 0.44),
+        ],
+        Stroke::new((size * 0.11).max(1.6), accent()),
+    ));
+}
+
+// ───────────────────────────── Widgets ─────────────────────────────
+
+#[derive(Clone, Copy, PartialEq)]
+enum Btn {
+    Primary,
+    Secondary,
+    Ghost,
+    Danger,
+}
+
+fn button(ui: &mut Ui, label: &str, kind: Btn) -> Response {
+    button_ex(ui, label, kind, true, 0.0)
+}
+
+fn button_ex(ui: &mut Ui, label: &str, kind: Btn, enabled: bool, min_w: f32) -> Response {
+    if !enabled {
+        return ui
+            .add_enabled_ui(false, |ui| draw_button(ui, label, kind, min_w))
+            .inner;
+    }
+    draw_button(ui, label, kind, min_w).on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn draw_button(ui: &mut Ui, label: &str, kind: Btn, min_w: f32) -> Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), f_semi(13.0), Color32::PLACEHOLDER);
+    let size = Vec2::new((galley.size().x + 28.0).max(min_w), 32.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let enabled = ui.is_enabled();
+        let h = anim_bool(ui, resp.id.with("hover"), enabled && resp.hovered(), 0.12);
+        let (base, hover, stroke, fg) = match kind {
+            Btn::Primary => (
+                primary_fill(),
+                mix(
+                    primary_fill(),
+                    if is_dark() {
+                        Color32::WHITE
+                    } else {
+                        Color32::from_rgb(90, 86, 78)
+                    },
+                    0.16,
+                ),
+                Stroke::NONE,
+                on_primary(),
+            ),
+            Btn::Secondary => (
+                raised(),
+                mix(raised(), line_strong(), 0.5),
+                Stroke::new(1.0_f32, line()),
+                text(),
+            ),
+            Btn::Ghost => (Color32::TRANSPARENT, raised(), Stroke::NONE, text()),
+            Btn::Danger => (
+                raised(),
+                mix(raised(), bad(), 0.12),
+                Stroke::new(1.0_f32, line()),
+                bad(),
+            ),
+        };
+        let pressed = resp.is_pointer_button_down_on();
+        let r = if pressed { rect.shrink(0.7) } else { rect };
+        ui.painter().rect(
+            r,
+            CornerRadius::same(8),
+            mix(base, hover, h),
+            stroke,
+            StrokeKind::Inside,
+        );
+        let pos = rect.center() - galley.size() / 2.0;
+        ui.painter().galley(pos, galley, fg);
+    }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    resp
+}
+
+/// Animated on/off switch.
+fn toggle(ui: &mut Ui, on: bool) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let t = ease_out(anim_bool(ui, resp.id, on, 0.2));
+        let h = anim_bool(ui, resp.id.with("hover"), resp.hovered(), 0.12);
+        let mut track_col = mix(line_strong(), accent(), t);
+        track_col = mix(
+            track_col,
+            if is_dark() {
+                Color32::WHITE
+            } else {
+                Color32::BLACK
+            },
+            h * 0.07,
+        );
+        let p = ui.painter();
+        p.rect_filled(rect, CornerRadius::same(11), track_col);
+        let x = egui::lerp(rect.left() + 11.0..=rect.right() - 11.0, t);
+        let knob = if is_dark() {
+            mix(
+                Color32::from_rgb(214, 214, 220),
+                Color32::from_rgb(18, 20, 10),
+                t,
+            )
+        } else {
+            Color32::WHITE
+        };
+        p.circle_filled(
+            egui::pos2(x, rect.center().y + 0.8),
+            8.4,
+            Color32::from_black_alpha(36),
+        );
+        p.circle_filled(egui::pos2(x, rect.center().y), 8.0, knob);
+        if resp.has_focus() {
+            p.rect_stroke(
+                rect.expand(2.5),
+                CornerRadius::same(13),
+                Stroke::new(1.5_f32, accent()),
+                StrokeKind::Outside,
+            );
+        }
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, ""));
+    resp.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+fn segmented_width(ui: &Ui, items: &[&str]) -> f32 {
+    let widest = items
+        .iter()
+        .map(|s| text_width(ui, s, f_semi(13.0)))
+        .fold(0.0, f32::max);
+    (widest + 26.0) * items.len() as f32 + 6.0
+}
+
+/// Segmented control with a sliding thumb. Returns the clicked index.
+fn segmented(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    items: &[&str],
+    selected: Option<usize>,
+    enabled: bool,
+    width: f32,
+) -> Option<usize> {
+    let n = items.len().max(1);
+    let natural = segmented_width(ui, items);
+    let w = if width > 0.0 { width } else { natural }.min(ui.available_width().max(natural));
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
+    let base = ui.id().with(("seg", id));
+    let item_w = (rect.width() - 6.0) / n as f32;
+    let p = ui.painter().clone();
+    let fade = if enabled { 1.0 } else { 0.5 };
+    p.rect_filled(rect, CornerRadius::same(9), track());
+    if let Some(sel) = selected {
+        let x = ui
+            .ctx()
+            .animate_value_with_time(base.with("x"), sel as f32, dur(0.22));
+        let thumb_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 3.0 + x * item_w, rect.top() + 3.0),
+            Vec2::new(item_w, rect.height() - 6.0),
+        );
+        if !is_dark() {
+            p.rect_filled(
+                thumb_rect.translate(Vec2::new(0.0, 1.0)),
+                CornerRadius::same(7),
+                Color32::from_black_alpha(14),
+            );
+        }
+        p.rect(
+            thumb_rect,
+            CornerRadius::same(7),
+            thumb().gamma_multiply(fade),
+            Stroke::new(1.0_f32, if is_dark() { thumb() } else { line() }),
+            StrokeKind::Inside,
+        );
+    }
+    let mut clicked = None;
+    for (i, item) in items.iter().enumerate() {
+        let r = Rect::from_min_size(
+            egui::pos2(rect.left() + 3.0 + i as f32 * item_w, rect.top() + 3.0),
+            Vec2::new(item_w, rect.height() - 6.0),
+        );
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let resp = ui.interact(r, base.with(i), sense);
+        let is_sel = selected == Some(i);
+        let h = anim_bool(ui, base.with(("h", i)), resp.hovered() && enabled, 0.12);
+        let col = if is_sel {
+            text()
+        } else {
+            mix(muted(), text(), h)
+        };
+        p.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            *item,
+            f_semi(13.0),
+            col.gamma_multiply(fade),
+        );
+        if enabled {
+            let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+            if resp.clicked() && !is_sel {
+                clicked = Some(i);
+            }
+        }
+    }
+    clicked
+}
+
+/// Thin custom slider. Mutates `value` while dragging.
+fn slider(ui: &mut Ui, value: &mut f32, min: f32, max: f32, enabled: bool) -> Response {
+    let w = ui.available_width();
+    let sense = if enabled {
+        Sense::click_and_drag()
+    } else {
+        Sense::hover()
+    };
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), sense);
+    let pad = 10.0;
+    if enabled {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            if resp.dragged() || resp.clicked() || resp.is_pointer_button_down_on() {
+                let t = ((pos.x - rect.left() - pad) / (rect.width() - pad * 2.0)).clamp(0.0, 1.0);
+                let v = (min + t * (max - min)).round();
+                if (v - *value).abs() > f32::EPSILON {
+                    *value = v;
+                    resp.mark_changed();
+                }
+            }
+        }
+    }
+    let t = ((*value - min) / (max - min)).clamp(0.0, 1.0);
+    let shown = ui
+        .ctx()
+        .animate_value_with_time(resp.id.with("v"), t, dur(0.08));
+    let cy = rect.center().y;
+    let rail = Rect::from_min_max(
+        egui::pos2(rect.left() + pad, cy - 3.0),
+        egui::pos2(rect.right() - pad, cy + 3.0),
+    );
+    let p = ui.painter();
+    let fade = if enabled { 1.0 } else { 0.5 };
+    p.rect_filled(rail, CornerRadius::same(3), track());
+    let kx = rail.left() + rail.width() * shown;
+    p.rect_filled(
+        Rect::from_min_max(rail.min, egui::pos2(kx, rail.max.y)),
+        CornerRadius::same(3),
+        accent().gamma_multiply(fade),
+    );
+    let h = anim_bool(
+        ui,
+        resp.id.with("h"),
+        resp.hovered() || resp.dragged(),
+        0.12,
+    );
+    let rad = 8.0 + 1.5 * h;
+    p.circle_filled(
+        egui::pos2(kx, cy + 1.0),
+        rad + 0.5,
+        Color32::from_black_alpha(40),
+    );
+    p.circle(
+        egui::pos2(kx, cy),
+        rad,
+        if is_dark() {
+            Color32::from_rgb(236, 236, 240)
+        } else {
+            Color32::WHITE
+        },
+        Stroke::new(1.0_f32, line_strong()),
+    );
+    if enabled {
+        resp.on_hover_cursor(CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+/// Rounded container that holds rows separated by hairlines.
+fn group<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let shadow = if is_dark() {
         Shadow::NONE
     } else {
         Shadow {
-            offset: [0, 2],
-            blur: 10,
+            offset: [0, 1],
+            blur: 4,
             spread: 0,
-            color: Color32::from_black_alpha(12),
+            color: Color32::from_black_alpha(10),
         }
     };
     Frame::new()
-        .fill(panel())
-        .stroke(Stroke::new(1.0_f32, border()))
+        .fill(surface())
+        .stroke(Stroke::new(1.0_f32, line()))
         .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
         .shadow(shadow)
-}
-
-fn tinted_card(fill: Color32, stroke_col: Color32) -> Frame {
-    let mut f = card();
-    f.fill = fill;
-    f.stroke = Stroke::new(1.0_f32, stroke_col);
-    f
-}
-
-fn pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg_col: Color32, stroke_col: Color32) {
-    Frame::new()
-        .fill(bg_col)
-        .stroke(Stroke::new(1.0_f32, stroke_col))
-        .corner_radius(CornerRadius::same(20))
-        .inner_margin(Margin::symmetric(9, 3))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).strong().color(fg));
-        });
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 0.0;
+            add(ui)
+        })
+        .inner
 }
 
-fn primary_btn(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(RichText::new(label).strong().color(primary_text()))
-            .fill(primary_fill())
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(8))
-            .min_size(Vec2::new(130.0, 36.0)),
-    )
+fn pad<R>(ui: &mut Ui, x: i8, y: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .inner_margin(Margin::symmetric(x, y))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            add(ui)
+        })
+        .inner
 }
 
-#[cfg(windows)]
-fn emerald_btn(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(RichText::new(label).strong().color(Color32::WHITE))
-            .fill(whatsapp_green())
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(8))
-            .min_size(Vec2::new(150.0, 36.0)),
-    )
+fn divider(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().hline(
+        (rect.left() + 18.0)..=(rect.right() - 18.0),
+        rect.center().y,
+        Stroke::new(1.0_f32, line()),
+    );
 }
 
-fn small(ui: &mut egui::Ui, s: impl Into<String>) {
-    ui.label(RichText::new(s.into()).color(muted()).size(12.5));
-}
-
-fn eyebrow(ui: &mut egui::Ui, s: &str) {
-    ui.label(RichText::new(s).color(accent()).size(11.0).strong());
-}
-
-fn page_header(
-    ui: &mut egui::Ui,
-    eyebrow_str: &str,
-    title_str: &str,
-    desc: &str,
-    right: impl FnOnce(&mut egui::Ui),
-) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            eyebrow(ui, eyebrow_str);
-            ui.label(
-                RichText::new(title_str)
-                    .size(26.0)
-                    .strong()
-                    .color(text_color()),
+/// A settings row: title and description on the left, a control on the right.
+fn row(ui: &mut Ui, title: &str, desc: &str, right_w: f32, right: impl FnOnce(&mut Ui)) {
+    pad(ui, 18, 14, |ui| {
+        let total = ui.available_width();
+        let left_w = (total - right_w - 24.0).max(160.0);
+        ui.horizontal_top(|ui| {
+            let left = ui.allocate_ui_with_layout(
+                Vec2::new(left_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(left_w);
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    strong(ui, title);
+                    if !desc.is_empty() {
+                        para(ui, desc);
+                    }
+                },
             );
-            small(ui, desc);
+            let h = left.response.rect.height().max(32.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), h),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.set_min_height(h);
+                    right(ui);
+                },
+            );
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), right);
     });
+}
+
+fn section(ui: &mut Ui, title: &str, sub: &str) {
+    ui.add_space(26.0);
+    text_label(ui, title, f_semi(15.5), text());
+    if !sub.is_empty() {
+        ui.add_space(2.0);
+        para(ui, sub);
+    }
     ui.add_space(10.0);
 }
 
-fn sparkline(ui: &mut egui::Ui, history: &[u8], color: Color32, height: f32) {
-    let width = ui.available_width().max(120.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+fn page_header(ui: &mut Ui, title: &str, sub: &str, right: impl FnOnce(&mut Ui)) {
+    ui.horizontal_top(|ui| {
+        let w = (ui.available_width() - 260.0).max(240.0);
+        ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_width(w);
+            ui.spacing_mut().item_spacing.y = 4.0;
+            text_label(ui, title, f_disp(32.0), text());
+            if !sub.is_empty() {
+                text_label(ui, sub, f_body(13.5), muted());
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.add_space(0.0);
+            right(ui)
+        });
+    });
+}
+
+/// Neutral explanatory callout.
+fn note(ui: &mut Ui, s: &str) {
+    Frame::new()
+        .fill(track())
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(14, 11))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            text_label(ui, s, f_body(13.0), muted());
+        });
+}
+
+fn stat(ui: &mut Ui, label: &str, value: &str) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        caption(ui, label);
+        text_label(ui, value, f_disp(22.0), text());
+    });
+}
+
+/// Large display numeral with a smaller unit that shares its baseline.
+fn big_number(ui: &mut Ui, value: &str, unit: &str, size: f32) {
+    let num = ui
+        .painter()
+        .layout_no_wrap(value.to_owned(), f_disp(size), text());
+    let small = ui
+        .painter()
+        .layout_no_wrap(unit.to_owned(), f_disp(size * 0.4), muted());
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(num.size().x + 4.0 + small.size().x, num.size().y),
+        Sense::hover(),
+    );
+    // Same family, so the baseline sits at the same fraction of each row height.
+    let k = 0.745;
+    let unit_top = rect.top() + k * (num.size().y - small.size().y);
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(8), surface_alt());
-    p.rect_stroke(
-        rect,
-        CornerRadius::same(8),
-        Stroke::new(1.0_f32, border()),
-        egui::StrokeKind::Inside,
+    p.galley(rect.min, num.clone(), text());
+    p.galley(
+        egui::pos2(rect.left() + num.size().x + 4.0, unit_top),
+        small,
+        muted(),
     );
+}
 
-    let pad = 6.0;
-    let inner = rect.shrink(pad);
-    // Subtle 50% grid guide
-    let mid_y = inner.center().y;
-    p.line_segment(
-        [
-            egui::pos2(inner.left(), mid_y),
-            egui::pos2(inner.right(), mid_y),
+/// Status mark used in checklists: filled tick when done, hollow dash when not.
+fn mark(ui: &mut Ui, ok: bool) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+    let p = ui.painter();
+    let c = r.center();
+    if ok {
+        p.rect_filled(r.shrink(1.0), CornerRadius::same(5), accent_soft());
+        p.line(
+            vec![
+                c + Vec2::new(-4.0, 0.2),
+                c + Vec2::new(-1.2, 3.0),
+                c + Vec2::new(4.2, -3.2),
+            ],
+            Stroke::new(1.8_f32, accent()),
+        );
+    } else {
+        p.rect_stroke(
+            r.shrink(1.5),
+            CornerRadius::same(5),
+            Stroke::new(1.2_f32, line_strong()),
+            StrokeKind::Inside,
+        );
+        p.line_segment(
+            [c + Vec2::new(-3.5, 0.0), c + Vec2::new(3.5, 0.0)],
+            Stroke::new(1.6_f32, faint()),
+        );
+    }
+}
+
+/// Animated show/hide section.
+fn disclosure(ui: &mut Ui, id: &str, title: &str, add_body: impl FnOnce(&mut Ui)) {
+    let id = ui.make_persistent_id(("disclosure", id));
+    let mut state =
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
+    let openness = state.openness(ui.ctx());
+    let h = anim_bool(ui, id.with("h"), resp.hovered(), 0.12);
+    let col = mix(muted(), text(), h);
+    let c = egui::pos2(rect.left() + 7.0, rect.center().y);
+    let a = openness * std::f32::consts::FRAC_PI_2;
+    let rot = |v: Vec2| Vec2::new(v.x * a.cos() - v.y * a.sin(), v.x * a.sin() + v.y * a.cos());
+    ui.painter().line(
+        vec![
+            c + rot(Vec2::new(-2.0, -4.0)),
+            c + rot(Vec2::new(2.5, 0.0)),
+            c + rot(Vec2::new(-2.0, 4.0)),
         ],
-        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(128, 140, 165, 36)),
+        Stroke::new(1.6_f32, col),
     );
+    ui.painter().text(
+        egui::pos2(rect.left() + 20.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        f_semi(13.5),
+        col,
+    );
+    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+        state.toggle(ui);
+    }
+    state.show_body_unindented(ui, |ui| {
+        ui.add_space(4.0);
+        add_body(ui);
+        ui.add_space(4.0);
+    });
+}
 
-    if history.is_empty() {
+fn h_gradient(p: &Painter, rect: Rect, left: Color32, mid: Color32, right: Color32) {
+    let mut m = egui::Mesh::default();
+    let xm = rect.center().x;
+    let cols = [(rect.left(), left), (xm, mid), (rect.right(), right)];
+    for (x, c) in cols {
+        m.colored_vertex(egui::pos2(x, rect.top()), c);
+        m.colored_vertex(egui::pos2(x, rect.bottom()), c);
+    }
+    for i in 0..2u32 {
+        let b = i * 2;
+        m.add_triangle(b, b + 1, b + 2);
+        m.add_triangle(b + 1, b + 2, b + 3);
+    }
+    p.add(egui::Shape::mesh(m));
+}
+
+fn battery_bar(ui: &mut Ui, frac: f32, color: Color32, charging: bool) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 12.0), Sense::hover());
+    let p = ui.painter();
+    let cr = CornerRadius::same(6);
+    p.rect_filled(rect, cr, track());
+    let f = frac.clamp(0.0, 1.0);
+    if f > 0.005 {
+        let filled = Rect::from_min_size(
+            rect.min,
+            Vec2::new((rect.width() * f).max(12.0), rect.height()),
+        );
+        p.rect_filled(filled, cr, color);
+        if charging && !reduced() {
+            let t = (ui.input(|i| i.time) * 0.45).fract() as f32;
+            let band = 90.0;
+            let x = filled.left() - band + (filled.width() + band * 2.0) * t;
+            let sheen = Rect::from_min_max(
+                egui::pos2(x - band / 2.0, filled.top()),
+                egui::pos2(x + band / 2.0, filled.bottom()),
+            );
+            let glow = Color32::from_white_alpha(if is_dark() { 90 } else { 120 });
+            h_gradient(
+                &p.with_clip_rect(filled),
+                sheen,
+                Color32::TRANSPARENT,
+                glow,
+                Color32::TRANSPARENT,
+            );
+            ui.ctx().request_repaint_after(Duration::from_millis(33));
+        }
+    }
+    // Quarter ticks give the bar an instrument feel without numbers.
+    for q in [0.25, 0.5, 0.75] {
+        let x = rect.left() + rect.width() * q;
+        p.vline(
+            x,
+            (rect.top() + 3.0)..=(rect.bottom() - 3.0),
+            Stroke::new(1.0_f32, alpha(bg(), 140)),
+        );
+    }
+}
+
+fn meter(ui: &mut Ui, frac: f32, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
+    let shown = ui.ctx().animate_value_with_time(
+        ui.id()
+            .with(("meter", rect.left() as i32, rect.top() as i32)),
+        frac.clamp(0.0, 1.0),
+        dur(0.5),
+    );
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(3), track());
+    if shown > 0.005 {
+        p.rect_filled(
+            Rect::from_min_size(rect.min, Vec2::new(rect.width() * shown, rect.height())),
+            CornerRadius::same(3),
+            color,
+        );
+    }
+}
+
+fn sparkline(ui: &mut Ui, history: &[u8], color: Color32, height: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let p = ui.painter();
+    p.hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        Stroke::new(1.0_f32, line()),
+    );
+    if history.len() < 2 {
+        p.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            "Collecting samples…",
+            f_body(12.0),
+            faint(),
+        );
         return;
     }
-
-    let pts: Vec<egui::Pos2> = if history.len() == 1 {
-        let y = inner.bottom() - (history[0].min(100) as f32 / 100.0) * inner.height();
-        vec![egui::pos2(inner.left(), y), egui::pos2(inner.right(), y)]
-    } else {
-        let n = (history.len() - 1) as f32;
-        history
-            .iter()
-            .enumerate()
-            .map(|(i, &val)| {
-                let x = inner.left() + inner.width() * (i as f32 / n);
-                let y = inner.bottom() - (val.min(100) as f32 / 100.0) * inner.height();
-                egui::pos2(x, y)
-            })
-            .collect()
-    };
-
-    let fill_col = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 36);
-    for w in pts.windows(2) {
-        let poly = vec![
-            w[0],
-            w[1],
-            egui::pos2(w[1].x, inner.bottom()),
-            egui::pos2(w[0].x, inner.bottom()),
-        ];
-        p.add(egui::Shape::convex_polygon(poly, fill_col, Stroke::NONE));
+    let n = (history.len() - 1) as f32;
+    let pts: Vec<egui::Pos2> = history
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            egui::pos2(
+                rect.left() + rect.width() * (i as f32 / n),
+                rect.bottom() - 2.0 - (v.min(100) as f32 / 100.0) * (rect.height() - 6.0),
+            )
+        })
+        .collect();
+    let mut mesh = egui::Mesh::default();
+    let top = alpha(color, if is_dark() { 70 } else { 55 });
+    let bottom = alpha(color, 0);
+    for (i, pt) in pts.iter().enumerate() {
+        mesh.colored_vertex(*pt, top);
+        mesh.colored_vertex(egui::pos2(pt.x, rect.bottom()), bottom);
+        if i > 0 {
+            let b = (i as u32 - 1) * 2;
+            mesh.add_triangle(b, b + 1, b + 2);
+            mesh.add_triangle(b + 1, b + 2, b + 3);
+        }
     }
-    p.add(egui::Shape::line(pts, Stroke::new(2.0_f32, color)));
+    p.add(egui::Shape::mesh(mesh));
+    p.add(egui::Shape::line(pts, Stroke::new(1.8_f32, color)));
 }
 
-fn progress_bar(ui: &mut egui::Ui, fraction: f32, fill: Color32, height: f32) {
-    let width = ui.available_width().max(80.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
-    let cr = CornerRadius::same((height / 2.0).round() as u8);
-    ui.painter().rect_filled(rect, cr, surface_alt());
-    let f = fraction.clamp(0.0, 1.0);
-    if f > 0.01 {
-        let mut filled = rect;
-        filled.set_width((rect.width() * f).max(height));
-        ui.painter().rect_filled(filled, cr, fill);
+/// Lay out `n` equal-width tiles whose heights match the tallest one.
+fn tiles(ui: &mut Ui, id: &str, n: usize, mut add: impl FnMut(usize, &mut Ui)) {
+    let gap = 12.0;
+    let total = ui.available_width();
+    let w = ((total - gap * (n as f32 - 1.0)) / n as f32).floor();
+    let key = ui.id().with(("tiles", id));
+    let prev: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let mut tallest = 0.0f32;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for i in 0..n {
+            ui.allocate_ui_with_layout(Vec2::new(w, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(w);
+                group(ui, |ui| {
+                    pad(ui, 18, 16, |ui| {
+                        let h = ui.scope(|ui| add(i, ui)).response.rect.height();
+                        tallest = tallest.max(h);
+                        ui.set_min_height(prev);
+                    });
+                });
+            });
+        }
+    });
+    if (tallest - prev).abs() > 0.5 {
+        ui.ctx().data_mut(|d| d.insert_temp(key, tallest));
+        ui.ctx().request_repaint();
     }
-}
-
-fn logo(ui: &mut egui::Ui, size: f32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(r, CornerRadius::same((size * 0.26) as u8), smart_bg());
-    ui.painter().rect_stroke(
-        r,
-        CornerRadius::same((size * 0.26) as u8),
-        Stroke::new(1.0_f32, smart_border()),
-        egui::StrokeKind::Inside,
-    );
-    let at = |x: f32, y: f32| egui::pos2(r.left() + size * x, r.top() + size * y);
-    ui.painter().add(egui::Shape::line(
-        vec![
-            at(0.14, 0.55),
-            at(0.32, 0.55),
-            at(0.43, 0.26),
-            at(0.57, 0.76),
-            at(0.69, 0.44),
-            at(0.86, 0.44),
-        ],
-        Stroke::new((size * 0.08).max(1.2), accent()),
-    ));
 }
 
 fn pretty(s: &str) -> String {
@@ -626,9 +1115,16 @@ fn truncate_str(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         s.to_string()
     } else {
-        let take = max_chars.saturating_sub(1);
-        let prefix: String = s.chars().take(take).collect();
+        let prefix: String = s.chars().take(max_chars.saturating_sub(1)).collect();
         format!("{prefix}…")
+    }
+}
+
+fn duration_str(m: u64) -> String {
+    if m >= 60 {
+        format!("{} h {:02} min", m / 60, m % 60)
+    } else {
+        format!("{m} min")
     }
 }
 
@@ -641,17 +1137,92 @@ fn nice_display_name(exe: &str) -> String {
     pretty(&stem)
 }
 
+/// Friendly label for a control option.
+fn option_label(control: &str, v: &str) -> String {
+    match (control, v) {
+        ("refresh_rate", _) => format!("{v} Hz"),
+        ("limit", _) | ("brightness", _) | ("keyboard", _) => format!("{v}%"),
+        ("usb", "off") => "Off".into(),
+        ("usb", "sleep") => "When asleep".into(),
+        ("usb", "always") => "Always".into(),
+        ("charge", "normal") => "Standard".into(),
+        ("charge", "conservation") => "Conservation".into(),
+        ("charge", "rapid") => "Rapid charge".into(),
+        (_, "low-power") => "Low power".into(),
+        (_, "balanced-performance") => "Balanced+".into(),
+        _ => pretty(v),
+    }
+}
+
+/// Plain-language explanation for each charging option.
+fn charge_explainer(control: &str, v: &str) -> (String, &'static str) {
+    let title = option_label(control, v);
+    let desc = match (control, v) {
+        ("charge", "normal") => {
+            "Charges all the way to 100%. Pick this when you need maximum runtime every day."
+        }
+        ("charge", "conservation") => {
+            "Stops charging at a firmware-set level (usually 55–80% on Lenovo laptops) and runs from the charger instead. The best choice if you're plugged in most of the day — it greatly slows battery wear."
+        }
+        ("charge", "rapid") => {
+            "Charges faster at a higher current. It produces more heat and a little more wear, so use it when you need to leave soon. Can't be combined with Conservation."
+        }
+        ("charge_type", "Standard") => "Normal charging speed up to the full capacity.",
+        ("charge_type", "Fast") => "Higher charging current. Faster, but warmer.",
+        ("charge_type", "Trickle") => "Very slow charging, gentlest on the battery.",
+        ("charge_type", "Adaptive") => "Firmware adjusts the charge level to how you use the laptop.",
+        ("charge_type", "Long_Life") | ("charge_type", "Long Life") => {
+            "Keeps the battery below full to maximise its lifespan."
+        }
+        ("charge_type", "Custom") => "Uses the start/stop thresholds set in firmware.",
+        _ => "Firmware-provided charging mode.",
+    };
+    (title, desc)
+}
+
+/// Which power-profile index (Quiet/Balanced/Performance) a control value maps to.
+fn profile_index(value: &str) -> Option<usize> {
+    match value {
+        "quiet" | "low-power" | "cool" => Some(0),
+        "balanced" | "balance" => Some(1),
+        "performance" | "high-performance" | "balanced-performance" => Some(2),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Overview,
-    Hardware,
+    Battery,
+    Device,
+    Automation,
     #[cfg(windows)]
     EfficiencyMode,
     Tools,
-    Automation,
     Settings,
 }
 
+impl Page {
+    fn key(self) -> &'static str {
+        match self {
+            Page::Overview => "overview",
+            Page::Battery => "battery",
+            Page::Device => "device",
+            Page::Automation => "automation",
+            #[cfg(windows)]
+            Page::EfficiencyMode => "efficiency",
+            Page::Tools => "tools",
+            Page::Settings => "settings",
+        }
+    }
+}
+
+struct Toast {
+    msg: String,
+    err: bool,
+    born: Instant,
+    from_engine: bool,
+}
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -973,24 +1544,25 @@ struct App {
     snap: Snapshot,
     page: Page,
     last_page: Page,
-    page_started: std::time::Instant,
+    page_started: Instant,
     resolved_dark: bool,
     trigger: usize,
     argument: String,
     control: usize,
     value: usize,
-    local_error: String,
     exiting: bool,
     background: bool,
     prefs: Preferences,
     onboarding: Option<usize>,
-    setup_smart: bool,
-    setup_predict: bool,
+    last_step: usize,
+    setup: Features,
     setup_startup: bool,
     setup_hotkeys: bool,
     #[cfg(windows)]
     setup_whatsapp: bool,
-    brightness_draft: Option<u8>,
+    brightness_draft: Option<f32>,
+    keyboard_draft: Option<f32>,
+    boost_hours: usize,
     #[cfg(windows)]
     wa_restart: bool,
     #[cfg(windows)]
@@ -1011,10 +1583,12 @@ struct App {
     app_search: String,
     rule_app_search: String,
     awake_mode: AwakeMode,
+    toast: Option<Toast>,
+    seen_notice: Option<(bool, String)>,
     #[cfg(feature = "preview-capture")]
     preview_requested: bool,
     #[cfg(feature = "preview-capture")]
-    preview_started: std::time::Instant,
+    preview_started: Instant,
     #[cfg(windows)]
     win: win::Integration,
 }
@@ -1022,32 +1596,26 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, background: bool) -> Self {
         let ctx = &cc.egui_ctx;
-        #[cfg(windows)]
-        {
-            if let Ok(font) = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf") {
-                let mut fonts = egui::FontDefinitions::default();
-                fonts
-                    .font_data
-                    .insert("system_ui".into(), egui::FontData::from_owned(font).into());
-                fonts
-                    .families
-                    .entry(egui::FontFamily::Proportional)
-                    .or_default()
-                    .insert(0, "system_ui".into());
-                ctx.set_fonts(fonts);
-            }
-        }
+        install_fonts(ctx);
         let loaded_prefs = Preferences::load();
+        REDUCE.with(|v| v.set(loaded_prefs.reduce_motion));
         let dark = resolve_dark(ctx, loaded_prefs.theme);
         apply_theme(ctx, dark);
         ctx.all_styles_mut(|style| {
             style.spacing.item_spacing = Vec2::new(10.0, 8.0);
             style.spacing.interact_size.y = 30.0;
             style.spacing.button_padding = Vec2::new(12.0, 6.0);
+            style.spacing.scroll = egui::style::ScrollStyle::floating();
             style
                 .text_styles
-                .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
-            style.animation_time = 0.16;
+                .insert(egui::TextStyle::Body, f_body(14.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Button, f_semi(13.0));
+            style.animation_time = 0.18;
+            // No text selection anywhere: clicks on labels should never highlight text.
+            style.interaction.selectable_labels = false;
+            style.interaction.multi_widget_text_select = false;
         });
 
         let (tx, rx) = engine::start(ctx.clone());
@@ -1072,60 +1640,58 @@ impl App {
         #[cfg(not(windows))]
         let setup_startup = true;
 
-        let old_smart = crate::smart::Settings::load(&prefs::directory().join("smart.tsv"));
-        let has_smart = prefs::directory().join("smart.tsv").exists();
+        let smart_path = prefs::directory().join("smart.tsv");
+        let mut setup = crate::smart::Settings::load(&smart_path).features();
+        if !smart_path.exists() {
+            setup.enabled = true;
+        }
         let onboarding = if prefs.onboarded { None } else { Some(0) };
         #[cfg(feature = "preview-capture")]
         let onboarding = match std::env::var("PULSE_PREVIEW_PAGE").as_deref() {
-            Ok(
-                "overview" | "hardware" | "efficiency" | "appguard" | "tools" | "automation"
-                | "settings",
-            ) => None,
+            Ok("welcome") => Some(0),
             Ok("detect") => Some(1),
             Ok("setup") => Some(2),
+            Ok(_) => None,
             _ => onboarding,
         };
+        #[cfg(feature = "preview-capture")]
+        let page = match std::env::var("PULSE_PREVIEW_PAGE").as_deref() {
+            Ok("battery") => Page::Battery,
+            Ok("hardware" | "device") => Page::Device,
+            #[cfg(windows)]
+            Ok("efficiency" | "appguard") => Page::EfficiencyMode,
+            Ok("tools") => Page::Tools,
+            Ok("automation") => Page::Automation,
+            Ok("settings") => Page::Settings,
+            _ => Page::Overview,
+        };
+        #[cfg(not(feature = "preview-capture"))]
+        let page = Page::Overview;
 
         Self {
             tx,
             rx,
             snap: Snapshot::initial(),
-            page: {
-                #[cfg(feature = "preview-capture")]
-                {
-                    match std::env::var("PULSE_PREVIEW_PAGE").as_deref() {
-                        Ok("hardware") => Page::Hardware,
-                        #[cfg(windows)]
-                        Ok("efficiency" | "appguard") => Page::EfficiencyMode,
-                        Ok("tools") => Page::Tools,
-                        Ok("automation") => Page::Automation,
-                        Ok("settings") => Page::Settings,
-                        _ => Page::Overview,
-                    }
-                }
-                #[cfg(not(feature = "preview-capture"))]
-                {
-                    Page::Overview
-                }
-            },
-            last_page: Page::Overview,
-            page_started: std::time::Instant::now(),
+            page,
+            last_page: page,
+            page_started: Instant::now(),
             resolved_dark: dark,
             trigger: 0,
             argument: String::new(),
             control: 0,
             value: 0,
-            local_error: String::new(),
             exiting: false,
             background,
             onboarding,
-            setup_smart: if has_smart { old_smart.enabled } else { true },
-            setup_predict: old_smart.prepare,
+            last_step: onboarding.unwrap_or(0),
+            setup,
             setup_startup,
             setup_hotkeys: prefs.hotkeys,
             #[cfg(windows)]
             setup_whatsapp: false,
             brightness_draft: None,
+            keyboard_draft: None,
+            boost_hours: 1,
             #[cfg(windows)]
             wa_restart: true,
             #[cfg(windows)]
@@ -1146,10 +1712,12 @@ impl App {
             app_search: String::new(),
             rule_app_search: String::new(),
             awake_mode: AwakeMode::KeepDisplayOn,
+            toast: None,
+            seen_notice: None,
             #[cfg(feature = "preview-capture")]
             preview_requested: false,
             #[cfg(feature = "preview-capture")]
-            preview_started: std::time::Instant::now(),
+            preview_started: Instant::now(),
             prefs,
             #[cfg(windows)]
             win,
@@ -1158,8 +1726,22 @@ impl App {
 
     fn send(&mut self, cmd: Command) {
         if let Err(e) = self.tx.send(cmd) {
-            self.local_error = e.to_string();
+            self.flash(true, e.to_string());
         }
+    }
+
+    fn flash(&mut self, err: bool, msg: impl Into<String>) {
+        self.toast = Some(Toast {
+            msg: msg.into(),
+            err,
+            born: Instant::now(),
+            from_engine: false,
+        });
+    }
+
+    fn set_features(&mut self, f: Features) {
+        self.snap.smart.set_features(f);
+        self.send(Command::Smart(f));
     }
 
     fn set_theme_mode(&mut self, ctx: &egui::Context, mode: ThemeMode) {
@@ -1167,7 +1749,7 @@ impl App {
         self.resolved_dark = resolve_dark(ctx, mode);
         apply_theme(ctx, self.resolved_dark);
         if let Err(e) = self.prefs.save() {
-            self.local_error = e;
+            self.flash(true, e);
         }
     }
 
@@ -1186,7 +1768,7 @@ impl App {
         #[cfg(not(windows))]
         let result = prefs::set_startup(self.setup_startup);
         if let Err(e) = result {
-            self.local_error = format!("Could not save launch preference: {e}");
+            self.flash(true, format!("Could not save the sign-in preference: {e}"));
             return;
         }
         #[cfg(windows)]
@@ -1197,7 +1779,8 @@ impl App {
             }
             self.prefs.hotkeys = self.win.enabled;
         }
-        self.send(Command::Smart(self.setup_smart, self.setup_predict));
+        let f = self.setup;
+        self.set_features(f);
         #[cfg(windows)]
         if self.setup_whatsapp {
             self.send(Command::FixWhatsApp { restart: true });
@@ -1205,1266 +1788,1770 @@ impl App {
         self.prefs.onboarded = true;
         self.prefs.start_hidden = true;
         if let Err(e) = self.prefs.save() {
-            self.local_error = e;
+            self.flash(true, e);
             return;
         }
         self.onboarding = None;
-        self.local_error.clear();
         self.page = Page::Overview;
         if background {
             self.hide(ctx);
         }
     }
 
+    fn restart_admin(&mut self, ui: &Ui) {
+        #[cfg(windows)]
+        match win::restart_elevated() {
+            Ok(()) => {
+                self.exiting = true;
+                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+            }
+            Err(e) => self.flash(true, e),
+        }
+        #[cfg(not(windows))]
+        let _ = ui;
+    }
+
+    // ───────────────────────── Shell ─────────────────────────
+
+    fn nav_items() -> Vec<(Page, &'static str, IconKind)> {
+        vec![
+            (Page::Overview, "Overview", IconKind::Home),
+            (Page::Battery, "Battery", IconKind::Battery),
+            (Page::Device, "Device", IconKind::Chip),
+            (Page::Automation, "Automation", IconKind::Bolt),
+            #[cfg(windows)]
+            (Page::EfficiencyMode, "Efficiency Mode", IconKind::Shield),
+            (Page::Tools, "Tools", IconKind::Sliders),
+            (Page::Settings, "Settings", IconKind::Gear),
+        ]
+    }
+
+    fn sidebar(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::left("nav")
+            .resizable(false)
+            .exact_width(214.0)
+            .show_separator_line(false)
+            .frame(Frame::new().fill(sidebar_bg()).inner_margin(Margin {
+                left: 12,
+                right: 12,
+                top: 22,
+                bottom: 18,
+            }))
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    logo(ui, 20.0);
+                    ui.add_space(2.0);
+                    text_label(ui, "PulseControl", f_disp(19.0), text());
+                });
+                ui.add_space(26.0);
+
+                let items = Self::nav_items();
+                let item_h = 36.0;
+                let gap = 2.0;
+                let top = ui.cursor().top();
+                let left = ui.max_rect().left();
+                let width = ui.available_width();
+                let sel = items
+                    .iter()
+                    .position(|(p, _, _)| *p == self.page)
+                    .unwrap_or(0);
+                let y = ctx.animate_value_with_time(egui::Id::new("nav_y"), sel as f32, dur(0.24));
+                let hl = Rect::from_min_size(
+                    egui::pos2(left, top + y * (item_h + gap)),
+                    Vec2::new(width, item_h),
+                );
+                ui.painter()
+                    .rect_filled(hl, CornerRadius::same(8), nav_highlight());
+                ui.painter().rect_filled(
+                    Rect::from_min_size(
+                        egui::pos2(hl.left(), hl.top() + 10.0),
+                        Vec2::new(3.0, item_h - 20.0),
+                    ),
+                    CornerRadius::same(2),
+                    accent(),
+                );
+
+                for (i, (page, label, kind)) in items.iter().enumerate() {
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::new(width, item_h), Sense::click());
+                    let selected = i == sel;
+                    let h = anim_bool(ui, resp.id, resp.hovered(), 0.12);
+                    let s = anim_bool(ui, resp.id.with("sel"), selected, 0.2);
+                    let col = mix(muted(), text(), s.max(h * 0.75));
+                    draw_icon(
+                        ui.painter(),
+                        Rect::from_center_size(
+                            egui::pos2(rect.left() + 22.0, rect.center().y),
+                            Vec2::splat(16.0),
+                        ),
+                        *kind,
+                        col,
+                    );
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 42.0 + 2.0 * h * (1.0 - s), rect.center().y),
+                        Align2::LEFT_CENTER,
+                        *label,
+                        f_semi(13.5),
+                        col,
+                    );
+                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        self.page = *page;
+                    }
+                    ui.add_space(gap);
+                }
+
+                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    let st = &self.snap.status;
+                    let power = match st.ac {
+                        Some(true) => "Plugged in",
+                        Some(false) => "On battery",
+                        None => "Power unknown",
+                    };
+                    let line_s = match st.battery {
+                        Some(b) => format!("{b}% · {power}"),
+                        None => power.to_string(),
+                    };
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        caption(ui, truncate_str(&st.model, 28));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        text_label(ui, line_s, f_semi(12.5), muted());
+                    });
+                });
+            });
+    }
+
+    fn toasts(&mut self, ctx: &egui::Context) {
+        let Some(t) = &self.toast else { return };
+        let life = if t.err { 8.0 } else { 4.5 };
+        let age = t.born.elapsed().as_secs_f32();
+        if age > life {
+            let from_engine = t.from_engine;
+            self.toast = None;
+            if from_engine {
+                self.send(Command::ClearNotice);
+            }
+            return;
+        }
+        let appear = if reduced() { 1.0 } else { ease_out(age / 0.28) };
+        let leave = if reduced() {
+            1.0
+        } else {
+            ((life - age) / 0.3).clamp(0.0, 1.0)
+        };
+        let vis = appear.min(leave);
+        if vis < 1.0 {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_secs_f32((life - age - 0.3).max(0.05)));
+        }
+        let msg = t.msg.clone();
+        let err = t.err;
+        let mut dismiss = false;
+        egui::Area::new(egui::Id::new("toast"))
+            .anchor(
+                Align2::RIGHT_BOTTOM,
+                Vec2::new(-22.0, -22.0 + (1.0 - vis) * 18.0),
+            )
+            .order(egui::Order::Foreground)
+            .interactable(true)
+            .show(ctx, |ui| {
+                ui.multiply_opacity(vis);
+                let resp = Frame::new()
+                    .fill(surface())
+                    .stroke(Stroke::new(1.0_f32, line_strong()))
+                    .corner_radius(CornerRadius::same(10))
+                    .shadow(Shadow {
+                        offset: [0, 8],
+                        blur: 24,
+                        spread: 0,
+                        color: Color32::from_black_alpha(if is_dark() { 110 } else { 30 }),
+                    })
+                    .inner_margin(Margin {
+                        left: 18,
+                        right: 16,
+                        top: 12,
+                        bottom: 12,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_max_width(360.0);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        text_label(
+                            ui,
+                            if err { "Something went wrong" } else { "Done" },
+                            f_semi(13.0),
+                            if err { bad() } else { accent() },
+                        );
+                        text_label(ui, msg, f_body(13.0), text());
+                    })
+                    .response;
+                let bar = Rect::from_min_size(
+                    resp.rect.min + Vec2::new(7.0, 12.0),
+                    Vec2::new(3.0, resp.rect.height() - 24.0),
+                );
+                ui.painter().rect_filled(
+                    bar,
+                    CornerRadius::same(2),
+                    if err { bad() } else { accent() },
+                );
+                if ui
+                    .interact(resp.rect, egui::Id::new("toast_click"), Sense::click())
+                    .on_hover_text("Dismiss")
+                    .clicked()
+                {
+                    dismiss = true;
+                }
+            });
+        if dismiss {
+            if let Some(t) = self.toast.take() {
+                if t.from_engine {
+                    self.send(Command::ClearNotice);
+                }
+            }
+        }
+    }
+
+    /// Thin indeterminate progress line across the top of the content area.
+    fn busy_line(&self, ui: &Ui, rect: Rect) {
+        if !self.snap.busy {
+            return;
+        }
+        let p = ui.painter();
+        let line_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 2.0));
+        if reduced() {
+            p.rect_filled(line_rect, CornerRadius::ZERO, alpha(accent(), 120));
+            return;
+        }
+        let t = (ui.input(|i| i.time) * 0.8).fract() as f32;
+        let seg = rect.width() * 0.3;
+        let x = rect.left() - seg + (rect.width() + seg) * ease_out(t);
+        let r = Rect::from_min_max(
+            egui::pos2(x.max(rect.left()), rect.top()),
+            egui::pos2((x + seg).min(rect.right()), rect.top() + 2.0),
+        );
+        h_gradient(p, r, alpha(accent(), 0), accent(), alpha(accent(), 0));
+        ui.ctx().request_repaint();
+    }
+
     fn onboarding_ui(&mut self, ctx: &egui::Context) {
         let step = self.onboarding.unwrap_or(0);
+        if step != self.last_step {
+            self.last_step = step;
+            self.page_started = Instant::now();
+        }
+        let t = if reduced() {
+            1.0
+        } else {
+            ease_out(self.page_started.elapsed().as_secs_f32() / 0.35)
+        };
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(bg()).inner_margin(Margin::same(28)))
+            .frame(Frame::new().fill(bg()).inner_margin(Margin::symmetric(32, 22)))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(14.0);
-                        logo(ui, 60.0);
-                        ui.add_space(8.0);
-                        ui.label(RichText::new("PulseControl").size(30.0).strong());
-                        small(ui, "Your laptop control center — fast, native, private.");
-                        ui.add_space(14.0);
-                        let (r, _) =
-                            ui.allocate_exact_size(Vec2::new(190.0, 6.0), egui::Sense::hover());
-                        for i in 0..3 {
-                            let x = r.left() + i as f32 * 66.0;
-                            ui.painter().rect_filled(
-                                egui::Rect::from_min_size(
-                                    egui::pos2(x, r.top()),
-                                    Vec2::new(56.0, 6.0),
-                                ),
-                                CornerRadius::same(3),
-                                if i <= step { accent() } else { border() },
-                            );
-                        }
-                        ui.add_space(18.0);
-                    });
-
-                    let width = ui.available_width().min(690.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+                    let width = ui.available_width().min(620.0);
+                    let side = ((ui.available_width() - width) / 2.0).max(0.0);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(side);
                         ui.allocate_ui_with_layout(
                             Vec2::new(width, 0.0),
-                            egui::Layout::top_down(egui::Align::LEFT),
+                            Layout::top_down(Align::Min),
                             |ui| {
-                                card().show(ui, |ui| {
-                                    ui.set_min_width((width - 36.0).max(260.0));
-                                    eyebrow(ui, &format!("STEP {} OF 3", step + 1));
-                                    ui.add_space(4.0);
-                                    match step {
-                                        0 => {
-                                            ui.label(
-                                                RichText::new("Welcome to a faster laptop")
-                                                    .size(24.0)
-                                                    .strong(),
-                                            );
-                                            #[cfg(windows)]
-                                            {
-                                                ui.label("Unify battery protection, power profiles, Efficiency Mode controls, and utilities in one lightweight native app.");
-                                                ui.add_space(14.0);
-                                                for (num, title_s, detail) in [
-                                                    ("01", "Smart adaptive power", "Learns charging habits locally and picks power & battery conservation modes."),
-                                                    ("02", "Efficiency Mode control", "Stops Windows Efficiency Mode (EcoQoS) lag in WhatsApp and any app you choose."),
-                                                    ("03", "Power-user tools", "Keep Awake, RAM optimizer, battery health telemetry, and custom automation."),
-                                                ] {
-                                                    ui.horizontal(|ui| {
-                                                        pill(ui, num, accent(), smart_bg(), smart_border());
-                                                        ui.vertical(|ui| {
-                                                            ui.label(RichText::new(title_s).strong().size(15.0));
-                                                            small(ui, detail);
-                                                        });
-                                                    });
-                                                    ui.add_space(4.0);
-                                                }
-                                            }
-                                            #[cfg(not(windows))]
-                                            {
-                                                ui.label("Unify battery protection, power profiles, and laptop utilities in one lightweight native app.");
-                                                ui.add_space(14.0);
-                                                for (num, title_s, detail) in [
-                                                    ("01", "Smart adaptive power", "Learns charging habits locally and picks power & battery conservation modes."),
-                                                    ("02", "Battery & hardware control", "Manage firmware charge limits, thermal profiles, and display brightness."),
-                                                    ("03", "Power-user tools", "Keep Awake, memory stats, quick scenes, and custom process automation."),
-                                                ] {
-                                                    ui.horizontal(|ui| {
-                                                        pill(ui, num, accent(), smart_bg(), smart_border());
-                                                        ui.vertical(|ui| {
-                                                            ui.label(RichText::new(title_s).strong().size(15.0));
-                                                            small(ui, detail);
-                                                        });
-                                                    });
-                                                    ui.add_space(4.0);
-                                                }
-                                            }
-                                        }
-                                        1 => {
-                                            ui.label(
-                                                RichText::new("Detected hardware")
-                                                    .size(24.0)
-                                                    .strong(),
-                                            );
-                                            small(ui, self.snap.status.model.clone());
-                                            ui.add_space(8.0);
-                                            if self.snap.busy {
-                                                ui.horizontal(|ui| {
-                                                    ui.spinner();
-                                                    ui.label("Inspecting hardware capabilities…");
-                                                });
-                                            } else {
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "{} controls discovered",
-                                                        self.snap.controls.len()
-                                                    ))
-                                                    .color(accent())
-                                                    .size(18.0)
-                                                    .strong(),
-                                                );
-                                                ui.add_space(4.0);
-                                                ui.horizontal_wrapped(|ui| {
-                                                    for c in &self.snap.controls {
-                                                        pill(
-                                                            ui,
-                                                            c.label,
-                                                            text_color(),
-                                                            surface_alt(),
-                                                            border(),
-                                                        );
-                                                    }
-                                                });
-                                                if self.snap.controls.is_empty() {
-                                                    small(ui, "No controls were detected with current permissions.");
-                                                }
-                                                ui.add_space(6.0);
-                                                if ui.button("Rescan hardware").clicked() {
-                                                    self.send(Command::Scan);
-                                                }
-                                            }
-                                        }
-                                        _ => {
-                                            ui.label(
-                                                RichText::new("Make it work your way")
-                                                    .size(24.0)
-                                                    .strong(),
-                                            );
-                                            ui.add_space(8.0);
-                                            ui.checkbox(
-                                                &mut self.setup_smart,
-                                                "Enable Smart Mode (recommended)",
-                                            );
-                                            small(ui, "Adapts power profiles and protects the battery during extended AC use.");
-                                            ui.checkbox(
-                                                &mut self.setup_predict,
-                                                "Predictive full charge before typical unplug time",
-                                            );
-                                            small(ui, "Uses locally stored AC session averages only.");
-                                            ui.checkbox(
-                                                &mut self.setup_startup,
-                                                "Start automatically in the background at sign-in",
-                                            );
-                                            small(ui, "Closing the window keeps the engine in the tray.");
-                                            #[cfg(windows)]
-                                            {
-                                                ui.checkbox(
-                                                    &mut self.setup_hotkeys,
-                                                    "Enable global profile shortcuts (Ctrl + Alt + 1 / 2 / 3)",
-                                                );
-                                                ui.checkbox(
-                                                    &mut self.setup_whatsapp,
-                                                    "Disable Efficiency Mode for WhatsApp Desktop",
-                                                );
-                                                small(ui, "Applies IFEO policy, WebView2 flags, and background access (prompts UAC once).");
-                                            }
-                                        }
+                                ui.set_width(width);
+                                ui.horizontal(|ui| {
+                                    logo(ui, 22.0);
+                                    text_label(ui, "PulseControl", f_disp(20.0), text());
+                                });
+                                ui.add_space(20.0);
+                                // Progress: three bars that fill as you go.
+                                let (r, _) = ui.allocate_exact_size(
+                                    Vec2::new(width, 4.0),
+                                    Sense::hover(),
+                                );
+                                let seg_w = (width - 16.0) / 3.0;
+                                let fill = ui.ctx().animate_value_with_time(
+                                    egui::Id::new("setup_progress"),
+                                    step as f32 + 1.0,
+                                    dur(0.35),
+                                );
+                                for i in 0..3 {
+                                    let sr = Rect::from_min_size(
+                                        egui::pos2(r.left() + i as f32 * (seg_w + 8.0), r.top()),
+                                        Vec2::new(seg_w, 4.0),
+                                    );
+                                    ui.painter().rect_filled(sr, CornerRadius::same(2), line());
+                                    let f = (fill - i as f32).clamp(0.0, 1.0);
+                                    if f > 0.0 {
+                                        let mut fr = sr;
+                                        fr.set_width(seg_w * f);
+                                        ui.painter().rect_filled(
+                                            fr,
+                                            CornerRadius::same(2),
+                                            accent(),
+                                        );
                                     }
-
-                                    if !self.local_error.is_empty() {
-                                        ui.add_space(6.0);
-                                        ui.label(RichText::new(&self.local_error).color(coral()));
+                                }
+                                ui.add_space(8.0);
+                                caption(ui, format!("Step {} of 3", step + 1));
+                                ui.add_space(16.0 + (1.0 - t) * 14.0);
+                                ui.multiply_opacity(t);
+                                match step {
+                                    0 => self.setup_welcome(ui),
+                                    1 => self.setup_detect(ui),
+                                    _ => self.setup_choices(ui),
+                                }
+                                ui.add_space(18.0);
+                                ui.horizontal(|ui| {
+                                    if step > 0 && button(ui, "Back", Btn::Ghost).clicked() {
+                                        self.onboarding = Some(step - 1);
                                     }
-                                    ui.add_space(16.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        if step > 0 && ui.button("Back").clicked() {
-                                            self.onboarding = Some(step - 1);
-                                        }
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         if step < 2 {
-                                            if primary_btn(ui, "Continue").clicked() {
+                                            if button_ex(ui, "Continue", Btn::Primary, true, 120.0)
+                                                .clicked()
+                                            {
                                                 self.onboarding = Some(step + 1);
                                             }
                                         } else {
-                                            if primary_btn(ui, "Finish & run in background")
+                                            if button(ui, "Finish and run in background", Btn::Primary)
                                                 .clicked()
                                             {
                                                 self.finish_setup(ctx, true);
                                             }
-                                            if ui.button("Finish & open dashboard").clicked() {
+                                            if button(ui, "Finish and open", Btn::Secondary)
+                                                .clicked()
+                                            {
                                                 self.finish_setup(ctx, false);
                                             }
                                         }
                                     });
                                 });
+                                ui.add_space(30.0);
+                                caption(
+                                    ui,
+                                    "Runs entirely on this computer. No account, no cloud, no telemetry.",
+                                );
                             },
                         );
                     });
-                    ui.add_space(12.0);
-                    ui.vertical_centered(|ui| {
-                        small(
-                            ui,
-                            "PRIVATE BY DESIGN    ·    NATIVE RUST    ·    NO TELEMETRY",
-                        );
-                    });
                 });
             });
     }
 
-    fn sidebar(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("sidebar")
-            .resizable(false)
-            .exact_width(220.0)
-            .frame(
-                Frame::new()
-                    .fill(sidebar_bg())
-                    .stroke(Stroke::new(1.0_f32, border()))
-                    .inner_margin(Margin::symmetric(14, 18)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    logo(ui, 36.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("PulseControl")
-                                .size(18.0)
-                                .strong()
-                                .color(text_color()),
-                        );
-                        small(ui, truncate_str(&self.snap.status.model, 22));
+    fn setup_welcome(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        text_label(
+            ui,
+            "Your laptop, tuned to how you actually use it.",
+            f_disp(30.0),
+            text(),
+        );
+        text_label(
+            ui,
+            "PulseControl looks after battery health, switches power modes for you and keeps the apps you rely on responsive. Everything is optional and you can change it later.",
+            f_body(14.5),
+            muted(),
+        );
+        ui.add_space(10.0);
+        let mut points: Vec<(&str, &str)> = vec![
+            (
+                "Battery that lasts for years",
+                "Holds the charge lower while you're plugged in, and tops up to 100% when you need it.",
+            ),
+            (
+                "Power modes that follow you",
+                "Quiet on battery, Balanced at the desk, Performance when the work gets heavy.",
+            ),
+        ];
+        #[cfg(windows)]
+        points.push((
+            "Apps that stay awake",
+            "Stops Windows Efficiency Mode from delaying WhatsApp messages and calls.",
+        ));
+        #[cfg(not(windows))]
+        points.push((
+            "Handy everyday tools",
+            "Keep awake, quick scenes and simple automation rules.",
+        ));
+        group(ui, |ui| {
+            for (i, (title, desc)) in points.iter().enumerate() {
+                if i > 0 {
+                    divider(ui);
+                }
+                pad(ui, 18, 14, |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    strong(ui, *title);
+                    para(ui, *desc);
+                });
+            }
+        });
+    }
+
+    fn setup_detect(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        text_label(ui, "Here's what we found", f_disp(30.0), text());
+        text_label(ui, &self.snap.status.model, f_body(14.5), muted());
+        ui.add_space(6.0);
+        if self.snap.busy {
+            group(ui, |ui| {
+                pad(ui, 18, 18, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        para(ui, "Checking what your hardware supports…");
                     });
                 });
-                if self.snap.is_elevated {
-                    ui.add_space(4.0);
-                    pill(
+            });
+            return;
+        }
+        let controls = self.snap.controls.clone();
+        group(ui, |ui| {
+            if controls.is_empty() {
+                pad(ui, 18, 16, |ui| {
+                    strong(ui, "No adjustable controls detected");
+                    para(
                         ui,
-                        "Administrator",
-                        emerald(),
-                        emerald_bg(),
-                        emerald_border(),
+                        "PulseControl can still show battery information and run its tools. Running as administrator may unlock more.",
                     );
+                });
+            }
+            for (i, c) in controls.iter().enumerate() {
+                if i > 0 {
+                    divider(ui);
                 }
-                ui.add_space(16.0);
+                let v = option_label(c.id, &c.value);
+                row(ui, c.label, "", 160.0, |ui| {
+                    text_label(ui, v, f_semi(13.0), muted());
+                });
+            }
+        });
+        ui.add_space(6.0);
+        if button(ui, "Scan again", Btn::Secondary).clicked() {
+            self.send(Command::Scan);
+        }
+    }
 
-                let nav_items: &[(Page, &str, IconKind)] = &[
-                    (Page::Overview, "Overview", IconKind::Home),
-                    (Page::Hardware, "Hardware", IconKind::Hardware),
-                    #[cfg(windows)]
-                    (Page::EfficiencyMode, "Efficiency Mode", IconKind::Shield),
-                    (Page::Tools, "Tools", IconKind::Tools),
-                    (Page::Automation, "Automation", IconKind::Automation),
-                    (Page::Settings, "Settings", IconKind::Settings),
-                ];
-
-                for &(page, label, icon_kind) in nav_items {
-                    let selected = self.page == page;
-                    let anim = ctx.animate_bool_with_time(
-                        egui::Id::new(("nav_anim", label)),
-                        selected,
-                        if self.prefs.reduce_motion {
-                            0.001
-                        } else {
-                            0.16
-                        },
-                    );
-                    let fill = mix(sidebar_bg(), smart_bg(), anim);
-                    let stroke_col = if selected {
-                        smart_border()
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    let fg = if selected { accent() } else { muted() };
-
-                    let (rect, resp) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 38.0),
-                        egui::Sense::click(),
-                    );
-                    let bg_col = if resp.hovered() && !selected {
-                        surface_alt()
-                    } else {
-                        fill
-                    };
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(9), bg_col);
-                    if selected {
-                        ui.painter().rect_stroke(
-                            rect,
-                            CornerRadius::same(9),
-                            Stroke::new(1.0_f32, stroke_col),
-                            egui::StrokeKind::Inside,
-                        );
-                        ui.painter().rect_filled(
-                            egui::Rect::from_min_size(
-                                egui::pos2(rect.left() + 3.0, rect.top() + 8.0),
-                                Vec2::new(3.0, rect.height() - 16.0),
-                            ),
-                            CornerRadius::same(2),
-                            accent(),
-                        );
+    fn setup_choices(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        text_label(ui, "Choose what PulseControl handles", f_disp(30.0), text());
+        text_label(
+            ui,
+            "Smart Mode only changes the things you switch on here.",
+            f_body(14.5),
+            muted(),
+        );
+        ui.add_space(6.0);
+        let mut f = self.setup;
+        group(ui, |ui| {
+            row(
+                ui,
+                "Smart power modes",
+                "Quiet on battery, Balanced when plugged in, Performance under sustained load.",
+                50.0,
+                |ui| {
+                    if toggle(ui, f.power).clicked() {
+                        f.power = !f.power;
                     }
-                    let mut child_ui = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    paint_icon(&mut child_ui, icon_kind, 16.0, fg);
-                    child_ui.add_space(2.0);
-                    child_ui.label(RichText::new(label).size(14.0).strong().color(if selected {
-                        text_color()
-                    } else {
-                        fg
-                    }));
-                    if resp.clicked() {
-                        self.page = page;
+                },
+            );
+            divider(ui);
+            row(
+                ui,
+                "Battery care",
+                "Switches to Conservation charging after 15 minutes on the charger.",
+                50.0,
+                |ui| {
+                    if toggle(ui, f.battery).clicked() {
+                        f.battery = !f.battery;
                     }
-                }
+                },
+            );
+            divider(ui);
+            row(
+                ui,
+                "Predictive full charge",
+                "Learns when you usually unplug and charges to 100% just before.",
+                50.0,
+                |ui| {
+                    if toggle(ui, f.prepare).clicked() {
+                        f.prepare = !f.prepare;
+                    }
+                },
+            );
+        });
+        f.enabled = f.power || f.battery || f.display;
+        self.setup = f;
+        ui.add_space(4.0);
+        group(ui, |ui| {
+            let mut startup = self.setup_startup;
+            row(
+                ui,
+                "Start when I sign in",
+                "Runs quietly in the background after you sign in.",
+                50.0,
+                |ui| {
+                    if toggle(ui, startup).clicked() {
+                        startup = !startup;
+                    }
+                },
+            );
+            self.setup_startup = startup;
+            #[cfg(windows)]
+            {
+                divider(ui);
+                let mut hk = self.setup_hotkeys;
+                row(
+                    ui,
+                    "Keyboard shortcuts",
+                    "Ctrl + Alt + 1, 2 or 3 switches between Quiet, Balanced and Performance.",
+                    50.0,
+                    |ui| {
+                        if toggle(ui, hk).clicked() {
+                            hk = !hk;
+                        }
+                    },
+                );
+                self.setup_hotkeys = hk;
+                divider(ui);
+                let mut wa = self.setup_whatsapp;
+                row(
+                    ui,
+                    "Fix WhatsApp delays",
+                    "Stops Windows from throttling WhatsApp in the background. Asks for administrator permission once.",
+                    50.0,
+                    |ui| {
+                        if toggle(ui, wa).clicked() {
+                            wa = !wa;
+                        }
+                    },
+                );
+                self.setup_whatsapp = wa;
+            }
+        });
+    }
+}
 
-                ui.add_space((ui.available_height() - 104.0).max(16.0));
+// ───────────────────────── Pages ─────────────────────────
 
-                // Live compact telemetry card
-                Frame::new()
-                    .fill(surface_alt())
-                    .stroke(Stroke::new(1.0_f32, border()))
-                    .corner_radius(CornerRadius::same(9))
-                    .inner_margin(Margin::symmetric(10, 8))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let (r, _) =
-                                ui.allocate_exact_size(Vec2::splat(9.0), egui::Sense::hover());
-                            ui.painter().circle_filled(
-                                r.center(),
-                                4.0,
-                                if self.snap.busy { amber() } else { emerald() },
-                            );
-                            ui.label(
-                                RichText::new(if self.snap.busy {
-                                    "Syncing…"
-                                } else {
-                                    "Engine online"
-                                })
-                                .size(12.0)
-                                .strong()
-                                .color(text_color()),
-                            );
-                        });
-                        let pct = self
-                            .snap
-                            .status
-                            .battery
-                            .map(|b| format!("{b}%"))
-                            .unwrap_or("—".into());
-                        let rate = self
-                            .snap
-                            .battery_health
-                            .rate_mw
-                            .map(|mw| format!(" · {:+.1} W", mw as f32 / 1000.0))
-                            .unwrap_or_default();
-                        small(ui, format!("Battery {pct}{rate}"));
+impl App {
+    fn profile_control(&self) -> Option<crate::hardware::Control> {
+        self.snap
+            .controls
+            .iter()
+            .find(|c| c.id == "power")
+            .or_else(|| self.snap.controls.iter().find(|c| c.id == "thermal"))
+            .cloned()
+    }
+
+    fn smart_summary(&self) -> String {
+        let s = &self.snap.smart;
+        if !s.enabled {
+            return "Off. PulseControl won't change settings on its own.".into();
+        }
+        let mut parts = vec![];
+        if s.power {
+            parts.push("power mode");
+        }
+        if s.battery {
+            parts.push(if s.prepare {
+                "battery care with predictive charging"
+            } else {
+                "battery care"
+            });
+        }
+        if s.display {
+            parts.push("refresh rate");
+        }
+        if parts.is_empty() {
+            "On, but every feature is switched off.".into()
+        } else {
+            format!("Managing {}.", parts.join(", "))
+        }
+    }
+
+    fn hold_note(&mut self, ui: &mut Ui) {
+        if self.snap.hold.is_empty() || !self.snap.smart.enabled {
+            return;
+        }
+        ui.add_space(10.0);
+        let hold = self.snap.hold.clone();
+        Frame::new()
+            .fill(track())
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(14, 8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    para(
+                        ui,
+                        format!(
+                            "Smart Mode is paused because you changed a setting yourself ({}).",
+                            hold.trim_start_matches("Manual override · ")
+                        ),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button(ui, "Resume now", Btn::Secondary).clicked() {
+                            self.send(Command::ResumeSmart);
+                        }
                     });
-
-                ui.add_space(8.0);
-
-                // Theme 3-segment switcher
-                Frame::new()
-                    .fill(surface_alt())
-                    .stroke(Stroke::new(1.0_f32, border()))
-                    .corner_radius(CornerRadius::same(9))
-                    .inner_margin(Margin::same(4))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            let seg_w = ((ui.available_width() - 8.0) / 3.0).max(40.0);
-                            for (m, lbl) in [
-                                (ThemeMode::System, "Auto"),
-                                (ThemeMode::Light, "Light"),
-                                (ThemeMode::Dark, "Dark"),
-                            ] {
-                                let active = self.prefs.theme == m;
-                                let btn = egui::Button::new(
-                                    RichText::new(lbl).size(12.0).strong().color(if active {
-                                        accent()
-                                    } else {
-                                        muted()
-                                    }),
-                                )
-                                .fill(if active {
-                                    panel()
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .stroke(if active {
-                                    Stroke::new(1.0_f32, border())
-                                } else {
-                                    Stroke::NONE
-                                })
-                                .corner_radius(CornerRadius::same(6))
-                                .min_size(Vec2::new(seg_w, 26.0));
-                                if ui.add(btn).clicked() && !active {
-                                    self.set_theme_mode(ctx, m);
-                                }
-                            }
-                        });
-                    });
+                });
             });
     }
 
-    fn notice_banner(&mut self, ui: &mut egui::Ui) {
-        if !self.local_error.is_empty() {
-            let msg = self.local_error.clone();
-            tinted_card(coral_bg(), coral_border())
-                .inner_margin(Margin::symmetric(14, 10))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&msg).color(coral()).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Dismiss").clicked() {
-                                self.local_error.clear();
-                            }
-                        });
-                    });
-                });
-            ui.add_space(10.0);
-        }
-        if let Some((is_err, msg)) = self.snap.last_notice.clone() {
-            let (bg_c, st_c, fg_c) = if is_err {
-                (coral_bg(), coral_border(), coral())
-            } else {
-                (emerald_bg(), emerald_border(), emerald())
-            };
-            tinted_card(bg_c, st_c)
-                .inner_margin(Margin::symmetric(14, 10))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&msg).color(fg_c).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Dismiss").clicked() {
-                                self.send(Command::ClearNotice);
-                            }
-                        });
-                    });
-                });
-            ui.add_space(10.0);
-        }
-    }
-
-    fn overview(&mut self, ui: &mut egui::Ui) {
+    fn overview(&mut self, ui: &mut Ui) {
         let st = self.snap.status.clone();
         let tel = self.snap.battery_health.clone();
-        let mem = self.snap.memory.clone();
-        let model_desc = st.model.clone();
+        page_header(ui, "Overview", &st.model, |ui| {
+            if button(ui, "Rescan", Btn::Ghost).clicked() {
+                self.send(Command::Scan);
+            }
+        });
+        ui.add_space(18.0);
 
-        page_header(
-            ui,
-            "WORKSPACE / OVERVIEW",
-            "Device overview",
-            &model_desc,
-            |ui| {
-                if ui.button("Refresh").clicked() {
-                    self.send(Command::Scan);
-                }
-            },
-        );
-
-        let battery_fraction = ui.ctx().animate_value_with_time(
-            egui::Id::new("battery_arc"),
-            st.battery.unwrap_or(0) as f32 / 100.0,
-            if self.prefs.reduce_motion { 0.001 } else { 0.6 },
-        );
-        let pct_val = st.battery;
-        let ring_color = match (st.ac, pct_val) {
-            (Some(true), _) => emerald(),
-            (_, Some(p)) if p <= 20 => coral(),
-            (_, Some(p)) if p <= 45 => amber(),
-            _ => accent(),
-        };
-        let current_profile = self
+        // ── Battery hero ──
+        let pct = st.battery.unwrap_or(0) as f32;
+        let shown = ui
+            .ctx()
+            .animate_value_with_time(egui::Id::new("hero_pct"), pct, dur(0.9));
+        let rate_w = tel.rate_mw.map(|mw| mw as f32 / 1000.0);
+        let charging = st.ac == Some(true) && rate_w.is_some_and(|w| w > 0.3);
+        let charge_ctl = self
             .snap
             .controls
             .iter()
-            .find(|c| c.id == "power" || c.id == "thermal")
-            .map(|c| c.value.clone())
-            .unwrap_or_default();
-
-        // 2-Column Hero Row
-        ui.columns(2, |cols| {
-            // Left: Battery & Power Telemetry
-            card()
-                .inner_margin(Margin::same(13))
-                .show(&mut cols[0], |ui| {
-                    ui.set_min_height(172.0);
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (r, _) =
-                            ui.allocate_exact_size(Vec2::splat(94.0), egui::Sense::hover());
-                        let center = r.center();
-                        ui.painter()
-                            .circle_stroke(center, 40.0, Stroke::new(8.0_f32, border()));
-                        if st.battery.is_some() {
-                            let pts = (0..=64)
-                                .map(|i| {
-                                    let a = -std::f32::consts::FRAC_PI_2
-                                        + std::f32::consts::TAU
-                                            * battery_fraction
-                                            * (i as f32 / 64.0);
-                                    center + Vec2::new(a.cos(), a.sin()) * 40.0
-                                })
-                                .collect();
-                            ui.painter()
-                                .add(egui::Shape::line(pts, Stroke::new(8.0_f32, ring_color)));
+            .find(|c| c.id == "charge" || c.id == "limit" || c.id == "charge_type")
+            .cloned();
+        let status_line = match st.ac {
+            Some(true) => {
+                if charging {
+                    let w = rate_w.unwrap_or(0.0);
+                    let to_full = match (tel.full_mwh, tel.remaining_mwh, tel.rate_mw) {
+                        (Some(f), Some(r), Some(rate)) if rate > 300 && f > r => {
+                            Some(((f - r) as f32 / rate as f32 * 60.0) as u64)
                         }
-                        ui.painter().text(
-                            center + Vec2::new(0.0, -4.0),
-                            egui::Align2::CENTER_CENTER,
-                            st.battery.map(|n| format!("{n}%")).unwrap_or("—".into()),
-                            egui::FontId::proportional(20.0),
-                            text_color(),
-                        );
-                        ui.painter().text(
-                            center + Vec2::new(0.0, 15.0),
-                            egui::Align2::CENTER_CENTER,
-                            if st.ac == Some(true) { "AC" } else { "BAT" },
-                            egui::FontId::proportional(10.5),
-                            muted(),
-                        );
-
-                        ui.add_space(10.0);
-                        ui.vertical(|ui| {
-                            eyebrow(ui, "POWER & BATTERY");
-                            ui.add_space(2.0);
-                            match st.ac {
-                                Some(true) => pill(
-                                    ui,
-                                    "AC Connected",
-                                    emerald(),
-                                    emerald_bg(),
-                                    emerald_border(),
-                                ),
-                                Some(false) => {
-                                    pill(ui, "On Battery", amber(), amber_bg(), amber_border())
-                                }
-                                None => pill(ui, "Power Unknown", muted(), surface_alt(), border()),
-                            }
-                            ui.add_space(4.0);
-                            let rate_str = tel
-                                .rate_mw
-                                .map(|mw| format!("{:+.1} W", mw as f32 / 1000.0))
-                                .unwrap_or_else(|| "—".into());
-                            let time_str = tel
-                                .time_remaining_min
-                                .map(|m| {
-                                    if m >= 60 {
-                                        format!("{}h {:02}m left", m / 60, m % 60)
-                                    } else {
-                                        format!("{m}m left")
-                                    }
-                                })
-                                .unwrap_or_else(|| {
-                                    if st.ac == Some(true) {
-                                        "Plugged in".into()
-                                    } else {
-                                        "Estimating".into()
-                                    }
-                                });
-                            ui.label(
-                                RichText::new(format!("{rate_str} · {time_str}"))
-                                    .size(15.0)
-                                    .strong(),
-                            );
-                            let health_str = match (tel.health_pct, tel.cycle_count) {
-                                (Some(h), Some(c)) => format!("Health {h}% · {c} cycles"),
-                                (Some(h), None) => format!("Health {h}%"),
-                                (None, Some(c)) => format!("{c} charge cycles"),
-                                (None, None) => "Battery telemetry ready".into(),
-                            };
-                            small(ui, health_str);
-                        });
-                    });
-
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.add_space(4.0);
-                    ui.columns(3, |mcols| {
-                        mcols[0].vertical(|ui| {
-                            small(ui, "PROFILE");
-                            ui.label(
-                                RichText::new(if current_profile.is_empty() {
-                                    "Unavailable".into()
-                                } else {
-                                    pretty(&current_profile)
-                                })
-                                .size(15.0)
-                                .strong(),
-                            );
-                        });
-                        mcols[1].vertical(|ui| {
-                            small(ui, "VOLTAGE");
-                            ui.label(
-                                RichText::new(
-                                    tel.voltage_mv
-                                        .map(|mv| format!("{:.2} V", mv as f32 / 1000.0))
-                                        .unwrap_or("—".into()),
-                                )
-                                .size(15.0)
-                                .strong(),
-                            );
-                        });
-                        mcols[2].vertical(|ui| {
-                            small(ui, "REMAINING");
-                            ui.label(
-                                RichText::new(
-                                    tel.remaining_mwh
-                                        .map(|mwh| format!("{:.1} Wh", mwh as f32 / 1000.0))
-                                        .unwrap_or("—".into()),
-                                )
-                                .size(15.0)
-                                .strong(),
-                            );
-                        });
-                    });
-                });
-
-            // Right: Smart Management + Charge Boost
-            tinted_card(smart_bg(), smart_border())
-                .inner_margin(Margin::same(13))
-                .show(&mut cols[1], |ui| {
-                    ui.set_min_height(172.0);
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            eyebrow(ui, "ADAPTIVE ENGINE");
-                            ui.label(RichText::new("Smart management").size(19.0).strong());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let on = self.snap.smart.enabled;
-                            if switch(
-                                ui,
-                                "smart_toggle",
-                                on,
-                                if on {
-                                    "Turn Smart Mode off"
-                                } else {
-                                    "Turn Smart Mode on"
-                                },
-                                self.prefs.reduce_motion,
-                            )
-                            .clicked()
-                            {
-                                self.send(Command::Smart(!on, self.snap.smart.prepare));
-                            }
-                            small(ui, if on { "Active" } else { "Off" });
-                        });
-                    });
-                    ui.add_space(4.0);
-                    let reason = if self.snap.paused {
-                        "Automation paused".to_string()
-                    } else if !self.snap.hold.is_empty() && self.snap.smart.enabled {
-                        self.snap.hold.clone()
-                    } else if self.snap.smart.enabled {
-                        self.snap.insight.reason.clone()
-                    } else {
-                        "Enable Smart Mode to adapt power & charging automatically.".into()
+                        _ => None,
                     };
-                    ui.label(RichText::new(reason).size(15.0).strong().color(accent()));
-                    small(
-                        ui,
-                        format!(
-                            "{} learned charging sessions{}",
-                            self.snap.smart.samples,
-                            self.snap
-                                .insight
-                                .connected_minutes
-                                .map(|m| format!(" · AC {}h {:02}m", m / 60, m % 60))
-                                .unwrap_or_default()
-                        ),
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if self.snap.hold.is_empty() {
-                            if ui
-                                .add_enabled(self.snap.smart.enabled, egui::Button::new("Pause 1h"))
-                                .clicked()
-                            {
-                                self.send(Command::PauseSmart(60));
-                            }
-                            if ui
-                                .add_enabled(self.snap.smart.enabled, egui::Button::new("Pause 4h"))
-                                .clicked()
-                            {
-                                self.send(Command::PauseSmart(240));
-                            }
-                        } else if primary_btn(ui, "Resume Smart").clicked() {
-                            self.send(Command::ResumeSmart);
+                    match to_full {
+                        Some(m) if m > 0 => {
+                            format!("Charging at {w:.1} W · full in about {}", duration_str(m))
                         }
-                        let mut predict = self.snap.smart.prepare;
-                        if ui.checkbox(&mut predict, "Predictive charge").changed() {
-                            self.send(Command::Smart(self.snap.smart.enabled, predict));
-                        }
-                    });
-
-                    ui.add_space(4.0);
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("Charge for a trip").size(13.5).strong());
-                            small(
-                                ui,
-                                if self.snap.boost.is_empty() {
-                                    "Temporary 2h full charge"
-                                } else {
-                                    &self.snap.boost
-                                },
-                            );
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if !self.snap.boost.is_empty() {
-                                if ui.button("End & restore").clicked() {
-                                    self.send(Command::EndBoost);
-                                }
-                            } else {
-                                let avail =
-                                    crate::boost::Boost::new(&self.snap.controls, 2).is_some();
-                                if ui
-                                    .add_enabled(
-                                        avail && !self.snap.busy,
-                                        egui::Button::new("Charge 2h"),
-                                    )
-                                    .clicked()
-                                {
-                                    self.send(Command::ChargeBoost(2));
-                                }
-                            }
-                        });
-                    });
-                });
-        });
-
-        ui.add_space(8.0);
-
-        // Live Telemetry Sparklines Row
-        ui.columns(2, |cols| {
-            card()
-                .inner_margin(Margin::same(13))
-                .show(&mut cols[0], |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            eyebrow(ui, "LIVE CPU LOAD");
-                            let cpu_str = self
-                                .snap
-                                .insight
-                                .cpu
-                                .map(|n| format!("{n}%"))
-                                .unwrap_or("—".into());
-                            ui.label(RichText::new(cpu_str).size(22.0).strong());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                            pill(ui, "System", accent(), smart_bg(), smart_border());
-                        });
-                    });
-                    ui.add_space(4.0);
-                    sparkline(ui, &self.snap.cpu_history, accent(), 30.0);
-                });
-
-            card()
-                .inner_margin(Margin::same(12))
-                .show(&mut cols[1], |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            eyebrow(ui, "MEMORY USAGE");
-                            let mem_str = if mem.total_mb > 0 {
-                                format!(
-                                    "{:.1} / {:.1} GB ({}%)",
-                                    mem.used_mb as f32 / 1024.0,
-                                    mem.total_mb as f32 / 1024.0,
-                                    mem.percent
-                                )
-                            } else {
-                                "—".into()
-                            };
-                            ui.label(RichText::new(mem_str).size(19.0).strong());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                            if ui.button("Trim RAM").clicked() {
-                                self.send(Command::TrimMemory);
-                            }
-                        });
-                    });
-                    ui.add_space(4.0);
-                    let ram_col = if mem.percent >= 85 {
-                        amber()
-                    } else {
-                        emerald()
-                    };
-                    sparkline(ui, &self.snap.ram_history, ram_col, 30.0);
-                });
-        });
-
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Power profiles").size(17.0).strong());
-            small(ui, " · Instant profile switching or Ctrl + Alt + 1 / 2 / 3");
-        });
-        ui.add_space(4.0);
-
-        ui.columns(3, |cols| {
-            for (i, (mode, label, desc, key, icon_kind)) in [
-                (
-                    "quiet",
-                    "Quiet",
-                    "Lower fan noise & draw",
-                    "Ctrl+Alt+1",
-                    IconKind::Leaf,
-                ),
-                (
-                    "balanced",
-                    "Balanced",
-                    "Smart daily performance",
-                    "Ctrl+Alt+2",
-                    IconKind::Scale,
-                ),
-                (
-                    "performance",
-                    "Performance",
-                    "Max CPU & thermal headroom",
-                    "Ctrl+Alt+3",
-                    IconKind::Flame,
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let selected = current_profile == mode
-                    || match mode {
-                        "quiet" => matches!(current_profile.as_str(), "low-power" | "cool"),
-                        "balanced" => current_profile == "balance",
-                        _ => current_profile == "high-performance",
-                    };
-                let frame = (if selected {
-                    tinted_card(smart_bg(), accent())
+                        _ => format!("Charging at {w:.1} W"),
+                    }
+                } else if charge_ctl
+                    .as_ref()
+                    .is_some_and(|c| c.value == "conservation")
+                {
+                    "Plugged in · holding the charge to protect the battery".into()
+                } else if st.battery.is_some_and(|b| b >= 99) {
+                    "Plugged in · fully charged".into()
                 } else {
-                    card()
-                })
-                .inner_margin(Margin::same(12));
-                frame.show(&mut cols[i], |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        paint_icon(
-                            ui,
-                            icon_kind,
-                            18.0,
-                            if selected { accent() } else { muted() },
+                    "Plugged in · not charging right now".into()
+                }
+            }
+            Some(false) => {
+                let mut s = "On battery".to_string();
+                if let Some(w) = rate_w {
+                    s.push_str(&format!(" · using {:.1} W", w.abs()));
+                }
+                if let Some(m) = tel.time_remaining_min {
+                    s.push_str(&format!(" · about {} left", duration_str(m as u64)));
+                }
+                s
+            }
+            None => "Waiting for battery information…".into(),
+        };
+        let bar_col = match st.battery {
+            Some(b) if b <= 10 && st.ac != Some(true) => bad(),
+            Some(b) if b <= 20 && st.ac != Some(true) => warn(),
+            _ => accent(),
+        };
+
+        group(ui, |ui| {
+            pad(ui, 24, 22, |ui| {
+                ui.horizontal_top(|ui| {
+                    let stats_w = 330.0;
+                    let left_w = (ui.available_width() - stats_w).max(260.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(left_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(left_w);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            caption(ui, "Battery");
+                            big_number(
+                                ui,
+                                &if st.battery.is_some() {
+                                    format!("{:.0}", shown)
+                                } else {
+                                    "—".into()
+                                },
+                                "%",
+                                78.0,
+                            );
+                            text_label(ui, &status_line, f_body(14.0), text());
+                        },
+                    );
+                    let stats = [
+                        (
+                            "Health",
+                            tel.health_pct
+                                .map(|h| format!("{h}%"))
+                                .unwrap_or("—".into()),
+                        ),
+                        (
+                            "Cycles",
+                            tel.cycle_count.map(|c| c.to_string()).unwrap_or("—".into()),
+                        ),
+                        (
+                            "Stored",
+                            tel.remaining_mwh
+                                .map(|v| format!("{:.1} Wh", v as f32 / 1000.0))
+                                .unwrap_or("—".into()),
+                        ),
+                    ];
+                    ui.add_space(ui.available_width() - stats_w);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for (l, v) in stats {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(stats_w / 3.0, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(stats_w / 3.0);
+                                stat(ui, l, &v);
+                            },
                         );
-                        ui.label(RichText::new(label).size(17.0).strong().color(if selected {
-                            accent()
-                        } else {
-                            text_color()
-                        }));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if selected {
-                                pill(ui, "ACTIVE", accent(), panel(), accent());
-                            } else {
-                                small(ui, key);
-                            }
-                        });
-                    });
-                    small(ui, desc);
-                    ui.add_space(5.0);
-                    let btn = egui::Button::new(
-                        RichText::new(if selected {
-                            "Selected"
-                        } else {
-                            "Apply profile"
-                        })
-                        .strong()
-                        .color(if selected {
-                            primary_text()
-                        } else {
-                            text_color()
-                        }),
-                    )
-                    .fill(if selected {
-                        primary_fill()
+                    }
+                });
+                ui.add_space(18.0);
+                battery_bar(ui, shown / 100.0, bar_col, charging);
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    let mode = match &charge_ctl {
+                        Some(c) if c.id == "limit" => format!("Charge limit {}%", c.value),
+                        Some(c) => format!("{} charging", option_label(c.id, &c.value)),
+                        None => "Charging controls not available".into(),
+                    };
+                    let care = if self.snap.smart.enabled && self.snap.smart.battery {
+                        " · Smart battery care on"
                     } else {
-                        button_bg()
-                    })
-                    .stroke(Stroke::new(
-                        1.0_f32,
-                        if selected { primary_fill() } else { border() },
-                    ))
-                    .min_size(Vec2::new(ui.available_width(), 29.0));
-                    if ui.add_enabled(!self.snap.busy, btn).clicked() {
-                        self.send(Command::Profile(mode.into()));
+                        ""
+                    };
+                    para(ui, format!("{mode}{care}"));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button(ui, "Battery settings", Btn::Ghost).clicked() {
+                            self.page = Page::Battery;
+                        }
+                    });
+                });
+            });
+        });
+
+        // ── Power mode ──
+        section(
+            ui,
+            "Power mode",
+            "How hard the processor and fans are allowed to work.",
+        );
+        let profile = self.profile_control();
+        let busy = self.snap.busy;
+        group(ui, |ui| {
+            pad(ui, 18, 16, |ui| match &profile {
+                Some(c) => {
+                    let idx = profile_index(&c.value);
+                    let w = ui.available_width();
+                    if let Some(i) = segmented(
+                        ui,
+                        "power_mode",
+                        &["Quiet", "Balanced", "Performance"],
+                        idx,
+                        !busy,
+                        w,
+                    ) {
+                        self.send(Command::Profile(
+                            ["quiet", "balanced", "performance"][i].into(),
+                        ));
+                    }
+                    ui.add_space(4.0);
+                    para(
+                        ui,
+                        match idx {
+                            Some(0) => "Lower clock speeds and quieter fans. Longest battery life, ideal for reading, writing and calls.",
+                            Some(2) => "Maximum sustained speed with fans allowed to spin up. Best for compiling, gaming and exports on the charger.",
+                            _ => "Full speed when you need it, efficient when you don't. The right choice most of the time.",
+                        },
+                    );
+                    if self.snap.smart.enabled && self.snap.smart.power {
+                        caption(
+                            ui,
+                            "Smart Mode picks this for you. Choosing a mode yourself pauses Smart Mode for one hour.",
+                        );
+                    }
+                    #[cfg(windows)]
+                    if self.win.enabled {
+                        caption(ui, "Shortcut: Ctrl + Alt + 1, 2 or 3.");
+                    }
+                }
+                None => {
+                    strong(ui, "Power modes aren't available on this device");
+                    para(
+                        ui,
+                        "No compatible Windows power overlay or firmware thermal profile was found.",
+                    );
+                }
+            });
+        });
+        self.hold_note(ui);
+
+        // ── Quick controls ──
+        section(ui, "Quick controls", "");
+        let smart_on = self.snap.smart.enabled;
+        let summary = self.smart_summary();
+        let awake = self.snap.awake.clone();
+        group(ui, |ui| {
+            row(ui, "Smart Mode", &summary, 150.0, |ui| {
+                if toggle(ui, smart_on).clicked() {
+                    let mut f = self.snap.smart.features();
+                    f.enabled = !f.enabled;
+                    self.set_features(f);
+                }
+                if button(ui, "Customize", Btn::Ghost).clicked() {
+                    self.page = Page::Automation;
+                }
+            });
+            divider(ui);
+            let awake_on = awake.mode != AwakeMode::Off;
+            let awake_desc = if awake_on {
+                awake.label.clone()
+            } else {
+                "Stops the laptop from sleeping or dimming. Turns on for one hour.".into()
+            };
+            row(ui, "Keep awake", &awake_desc, 150.0, |ui| {
+                if toggle(ui, awake_on).clicked() {
+                    if awake_on {
+                        self.send(Command::SetAwake(AwakeMode::Off, None));
+                    } else {
+                        self.send(Command::SetAwake(self.awake_mode, Some(60)));
+                    }
+                }
+                if button(ui, "Options", Btn::Ghost).clicked() {
+                    self.page = Page::Tools;
+                }
+            });
+            #[cfg(windows)]
+            {
+                divider(ui);
+                let wa = self.snap.whatsapp_status.clone();
+                let desc = if wa.is_protected_fully {
+                    "Fixed. Windows won't throttle WhatsApp in the background."
+                } else {
+                    "Windows may delay WhatsApp messages and calls when it's in the background."
+                };
+                row(ui, "WhatsApp responsiveness", desc, 190.0, |ui| {
+                    if button(ui, "Details", Btn::Ghost).clicked() {
+                        self.page = Page::EfficiencyMode;
+                    }
+                    if !wa.is_protected_fully
+                        && button_ex(ui, "Fix now", Btn::Primary, !busy, 0.0).clicked()
+                    {
+                        self.send(Command::FixWhatsApp { restart: true });
                     }
                 });
             }
         });
 
-        ui.add_space(8.0);
-        // Quick Feature Shortcuts Row
-        let awake_active = self.snap.awake.mode != AwakeMode::Off;
-        let awake_lbl = self.snap.awake.label.clone();
-
-        #[cfg(windows)]
-        {
-            let wa_ok = self.snap.whatsapp_status.is_protected_fully;
-            let wa_live = self.snap.whatsapp_status.live_guard_enabled;
-            let protected_len = self.snap.protected_apps.len();
-            ui.columns(2, |cols| {
-                card()
-                    .inner_margin(Margin::same(12))
-                    .show(&mut cols[0], |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            paint_icon(
-                                ui,
-                                IconKind::WhatsApp,
-                                20.0,
-                                if wa_ok { whatsapp_green() } else { amber() },
-                            );
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new("Efficiency Mode").size(15.0).strong());
-                                small(
-                                    ui,
-                                    format!(
-                                        "{} · {} exempted apps",
-                                        if wa_ok && wa_live {
-                                            "WhatsApp fixed"
-                                        } else if wa_ok {
-                                            "WhatsApp policy active"
-                                        } else {
-                                            "WhatsApp fix available"
-                                        },
-                                        protected_len
-                                    ),
-                                );
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button("Open").clicked() {
-                                        self.page = Page::EfficiencyMode;
-                                    }
-                                    if !wa_ok && emerald_btn(ui, "Fix WhatsApp").clicked() {
-                                        self.send(Command::FixWhatsApp { restart: true });
-                                    }
-                                },
-                            );
-                        });
-                    });
-
-                card()
-                    .inner_margin(Margin::same(12))
-                    .show(&mut cols[1], |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            paint_icon(
-                                ui,
-                                IconKind::Coffee,
-                                20.0,
-                                if awake_active { amber() } else { muted() },
-                            );
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new("Keep Awake").size(15.5).strong());
-                                small(ui, &awake_lbl);
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button("Tools").clicked() {
-                                        self.page = Page::Tools;
-                                    }
-                                    if awake_active {
-                                        if ui.button("Turn Off").clicked() {
-                                            self.send(Command::SetAwake(AwakeMode::Off, None));
-                                        }
-                                    } else if ui.button("Keep On 1h").clicked() {
-                                        self.send(Command::SetAwake(
-                                            AwakeMode::KeepDisplayOn,
-                                            Some(60),
-                                        ));
-                                    }
-                                },
-                            );
-                        });
-                    });
-            });
-        }
-        #[cfg(not(windows))]
-        {
-            card().inner_margin(Margin::same(12)).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
+        // ── Live activity ──
+        section(ui, "Live activity", "");
+        let cpu = self.snap.insight.cpu;
+        let cpu_hist = self.snap.cpu_history.clone();
+        let ram_hist = self.snap.ram_history.clone();
+        let mem = self.snap.memory.clone();
+        let mut trim = false;
+        tiles(ui, "activity", 2, |i, ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            if i == 0 {
+                caption(ui, "Processor");
+                text_label(
+                    ui,
+                    cpu.map(|c| format!("{c}%")).unwrap_or("—".into()),
+                    f_disp(28.0),
+                    text(),
+                );
+                ui.add_space(6.0);
+                sparkline(ui, &cpu_hist, accent(), 54.0);
+            } else {
                 ui.horizontal(|ui| {
-                    paint_icon(
-                        ui,
-                        IconKind::Coffee,
-                        20.0,
-                        if awake_active { amber() } else { muted() },
-                    );
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Keep Awake").size(15.5).strong());
-                        small(ui, &awake_lbl);
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        caption(ui, "Memory");
+                        text_label(
+                            ui,
+                            if mem.total_mb > 0 {
+                                format!(
+                                    "{:.1} of {:.0} GB",
+                                    mem.used_mb as f32 / 1024.0,
+                                    (mem.total_mb as f32 / 1024.0).round()
+                                )
+                            } else {
+                                "—".into()
+                            },
+                            f_disp(28.0),
+                            text(),
+                        );
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Tools").clicked() {
-                            self.page = Page::Tools;
-                        }
-                        if awake_active {
-                            if ui.button("Turn Off").clicked() {
-                                self.send(Command::SetAwake(AwakeMode::Off, None));
-                            }
-                        } else if ui.button("Keep On 1h").clicked() {
-                            self.send(Command::SetAwake(AwakeMode::KeepDisplayOn, Some(60)));
-                        }
-                    });
-                });
-            });
-        }
-    }
-
-    fn hardware(&mut self, ui: &mut egui::Ui) {
-        page_header(
-            ui,
-            "WORKSPACE / HARDWARE",
-            "Hardware controls",
-            "Only controls exposed by your detected firmware and operating system.",
-            |ui| {
-                if ui.button("Rescan").clicked() {
-                    self.send(Command::Scan);
-                }
-            },
-        );
-
-        let tel = self.snap.battery_health.clone();
-        if tel.design_mwh.is_some() || tel.full_mwh.is_some() || tel.cycle_count.is_some() {
-            card().show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    eyebrow(ui, "BATTERY DIAGNOSTICS");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(h) = tel.health_pct {
-                            pill(
-                                ui,
-                                &format!("{h}% Health"),
-                                if h >= 85 { emerald() } else { amber() },
-                                if h >= 85 { emerald_bg() } else { amber_bg() },
-                                if h >= 85 {
-                                    emerald_border()
-                                } else {
-                                    amber_border()
-                                },
-                            );
+                    ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                        if button(ui, "Free up", Btn::Ghost).clicked() {
+                            trim = true;
                         }
                     });
                 });
                 ui.add_space(6.0);
-                ui.columns(4, |cols| {
-                    for (idx, (lbl, val)) in [
-                        (
-                            "DESIGN CAPACITY",
-                            tel.design_mwh
-                                .map(|v| format!("{:.2} Wh", v as f32 / 1000.0))
-                                .unwrap_or("—".into()),
-                        ),
-                        (
-                            "FULL CHARGE",
-                            tel.full_mwh
-                                .map(|v| format!("{:.2} Wh", v as f32 / 1000.0))
-                                .unwrap_or("—".into()),
-                        ),
-                        (
-                            "CHARGE CYCLES",
-                            tel.cycle_count.map(|c| c.to_string()).unwrap_or("—".into()),
-                        ),
-                        (
-                            "LIVE POWER",
-                            tel.rate_mw
-                                .map(|r| format!("{:+.1} W", r as f32 / 1000.0))
-                                .unwrap_or("—".into()),
-                        ),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        cols[idx].vertical(|ui| {
-                            small(ui, lbl);
-                            ui.label(RichText::new(val).size(17.0).strong());
+                sparkline(
+                    ui,
+                    &ram_hist,
+                    if mem.percent >= 85 { warn() } else { muted() },
+                    54.0,
+                );
+            }
+        });
+        if trim {
+            self.send(Command::TrimMemory);
+        }
+    }
+
+    fn battery(&mut self, ui: &mut Ui) {
+        let tel = self.snap.battery_health.clone();
+        let busy = self.snap.busy;
+        page_header(
+            ui,
+            "Battery",
+            "How your laptop charges, and how to keep the battery healthy for years.",
+            |_| {},
+        );
+
+        // ── Charging mode ──
+        section(
+            ui,
+            "Charging mode",
+            "What happens while the charger is connected.",
+        );
+        let controls = self.snap.controls.clone();
+        let charge = controls.iter().find(|c| c.id == "charge").cloned();
+        let ctype = controls.iter().find(|c| c.id == "charge_type").cloned();
+        let limit = controls.iter().find(|c| c.id == "limit").cloned();
+        let mut any = false;
+        for c in [charge.clone(), ctype].into_iter().flatten() {
+            any = true;
+            group(ui, |ui| {
+                for (i, opt) in c.options.iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    let (title, desc) = charge_explainer(c.id, opt);
+                    let selected = c.value == *opt;
+                    if self.choice_row(ui, (c.id, i), &title, desc, selected, !busy) {
+                        self.send(Command::Set(c.id.into(), opt.clone()));
+                    }
+                }
+            });
+        }
+        if let Some(c) = &limit {
+            any = true;
+            if charge.is_some() {
+                ui.add_space(12.0);
+            }
+            group(ui, |ui| {
+                pad(ui, 18, 16, |ui| {
+                    ui.horizontal(|ui| {
+                        strong(ui, "Stop charging at");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            text_label(ui, format!("{}%", c.value), f_disp(22.0), text());
                         });
+                    });
+                    let labels: Vec<String> = c.options.iter().map(|o| format!("{o}%")).collect();
+                    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                    let sel = c.options.iter().position(|o| *o == c.value);
+                    let w = ui.available_width();
+                    if let Some(i) = segmented(ui, "limit", &refs, sel, !busy, w) {
+                        self.send(Command::Set("limit".into(), c.options[i].clone()));
+                    }
+                    para(
+                        ui,
+                        "The battery stops charging at this level and the laptop runs from the charger. 80% is a good everyday balance; 60% is gentlest if you're almost always plugged in; 100% gives the most runtime.",
+                    );
+                });
+            });
+        }
+        if !any {
+            group(ui, |ui| {
+                pad(ui, 18, 16, |ui| {
+                    strong(ui, "No charging controls found");
+                    para(
+                        ui,
+                        "Your firmware doesn't expose charge modes or limits to PulseControl. On Lenovo laptops this usually needs the Lenovo energy driver; on Linux, a kernel driver that provides charge_control_end_threshold.",
+                    );
+                });
+            });
+        }
+        if self.snap.smart.enabled && self.snap.smart.battery && any {
+            ui.add_space(10.0);
+            note(
+                ui,
+                "Smart battery care is choosing between these for you. Picking one yourself pauses Smart Mode for one hour.",
+            );
+        }
+        self.hold_note(ui);
+
+        // ── Full charge window ──
+        section(
+            ui,
+            "Need a full battery?",
+            "Charge to 100% once, then go back to your current mode automatically.",
+        );
+        let boost_avail = crate::boost::Boost::new(&controls, 2).is_some();
+        let boosting = !self.snap.boost.is_empty();
+        let already_full = charge.as_ref().is_some_and(|c| c.value == "normal")
+            || limit.as_ref().is_some_and(|c| c.value == "100");
+        group(ui, |ui| {
+            if boosting {
+                let label = self.snap.boost.clone();
+                row(ui, "Full charge in progress", &label, 120.0, |ui| {
+                    if button(ui, "Stop", Btn::Secondary).clicked() {
+                        self.send(Command::EndBoost);
                     }
                 });
+            } else {
+                let desc = if !boost_avail {
+                    "Needs a charge mode or charge limit control, which this device doesn't provide."
+                } else if already_full {
+                    "You're already charging to 100%, so there's nothing to override."
+                } else {
+                    "Useful before a trip. Your current mode comes back by itself when the time is up."
+                };
+                let items = ["1 hour", "2 hours", "4 hours"];
+                let seg_w = segmented_width(ui, &items);
+                row(ui, "Charge to full for", desc, seg_w + 90.0, |ui| {
+                    let enabled = boost_avail && !already_full && !busy;
+                    if button_ex(ui, "Start", Btn::Primary, enabled, 0.0).clicked() {
+                        let hours = [1, 2, 4][self.boost_hours.min(2)];
+                        self.send(Command::ChargeBoost(hours));
+                    }
+                    if let Some(i) = segmented(
+                        ui,
+                        "boost_hours",
+                        &items,
+                        Some(self.boost_hours.min(2)),
+                        enabled,
+                        0.0,
+                    ) {
+                        self.boost_hours = i;
+                    }
+                });
+            }
+        });
+
+        // ── Smart battery care ──
+        section(
+            ui,
+            "Smart battery care",
+            "Let PulseControl decide when to hold back and when to fill up.",
+        );
+        let mut f = self.snap.smart.features();
+        let before = f;
+        let samples = self.snap.smart.samples;
+        let avg = self.snap.smart.average_minutes;
+        group(ui, |ui| {
+            row(
+                ui,
+                "Battery care",
+                "After 15 minutes on the charger with at least 50% battery, switch to Conservation (or an 80% limit) to slow wear.",
+                50.0,
+                |ui| {
+                    let on = f.enabled && f.battery;
+                    if toggle(ui, on).clicked() {
+                        f.battery = !on;
+                        if f.battery {
+                            f.enabled = true;
+                        }
+                    }
+                },
+            );
+            divider(ui);
+            let learned = if samples == 0 {
+                "No charging sessions learned yet.".to_string()
+            } else {
+                format!(
+                    "{samples} session{} learned, you usually unplug after {}.",
+                    if samples == 1 { "" } else { "s" },
+                    duration_str(avg as u64)
+                )
+            };
+            let plugged = self
+                .snap
+                .insight
+                .connected_minutes
+                .map(|m| format!(" Plugged in for {} so far.", duration_str(m)))
+                .unwrap_or_default();
+            let desc = format!(
+                "Learns how long you usually stay plugged in and charges to 100% shortly before you leave. Starts working after 3 sessions. {learned}{plugged}"
+            );
+            row(ui, "Predictive full charge", &desc, 50.0, |ui| {
+                let on = f.enabled && f.battery && f.prepare;
+                let r = ui
+                    .add_enabled_ui(f.enabled && f.battery, |ui| toggle(ui, on))
+                    .inner;
+                if r.clicked() {
+                    f.prepare = !on;
+                }
+            });
+        });
+        if f != before {
+            self.set_features(f);
+        }
+
+        // ── Health ──
+        section(ui, "Health", "");
+        group(ui, |ui| {
+            pad(ui, 22, 18, |ui| {
+                let wh = |v: Option<u32>| {
+                    v.map(|x| format!("{:.1} Wh", x as f32 / 1000.0))
+                        .unwrap_or("—".into())
+                };
+                let grid = [
+                    (
+                        "Health",
+                        tel.health_pct
+                            .map(|h| format!("{h}%"))
+                            .unwrap_or("—".into()),
+                    ),
+                    (
+                        "Charge cycles",
+                        tel.cycle_count.map(|c| c.to_string()).unwrap_or("—".into()),
+                    ),
+                    ("Full capacity", wh(tel.full_mwh)),
+                    ("Design capacity", wh(tel.design_mwh)),
+                    (
+                        "Voltage",
+                        tel.voltage_mv
+                            .map(|v| format!("{:.2} V", v as f32 / 1000.0))
+                            .unwrap_or("—".into()),
+                    ),
+                    (
+                        "Power now",
+                        tel.rate_mw
+                            .map(|r| format!("{:+.1} W", r as f32 / 1000.0))
+                            .unwrap_or("—".into()),
+                    ),
+                ];
+                for chunk in grid.chunks(3) {
+                    ui.columns(3, |cols| {
+                        for (i, (l, v)) in chunk.iter().enumerate() {
+                            stat(&mut cols[i], l, v);
+                        }
+                    });
+                    ui.add_space(10.0);
+                }
                 if let Some(h) = tel.health_pct {
-                    ui.add_space(8.0);
-                    progress_bar(
+                    meter(
                         ui,
                         h as f32 / 100.0,
-                        if h >= 85 { emerald() } else { amber() },
-                        7.0,
+                        if h >= 80 { accent() } else { warn() },
                     );
+                    ui.add_space(4.0);
                 }
-            });
-            ui.add_space(10.0);
-        }
-
-        if self.snap.controls.is_empty() {
-            card().show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.label(RichText::new("No supported controls detected yet.").strong());
-                small(
+                para(
                     ui,
-                    "Check device drivers and permissions, or run device diagnostics in Settings.",
+                    "Health compares what the battery holds today with what it held new. Below about 80% you'll notice shorter runtime; that's normal after several hundred cycles.",
                 );
             });
-            ui.add_space(10.0);
-        }
+        });
+        ui.add_space(12.0);
+        disclosure(ui, "why_limit", "Why limit charging at all?", |ui| {
+            para(
+                ui,
+                "Lithium-ion batteries wear fastest when they sit full and warm. A laptop that stays plugged in at 100% all day can lose a noticeable part of its capacity within a year or two.",
+            );
+            ui.add_space(4.0);
+            para(
+                ui,
+                "Holding it around 60–80% while you're at a desk, and topping up to 100% only before you need the runtime, keeps the battery healthy for far longer. That's exactly what Conservation mode, the charge limit and Smart battery care do.",
+            );
+        });
+    }
 
-        let controls = self.snap.controls.clone();
-        for c in controls {
-            if c.id == "brightness" {
-                card().show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    let current_val = c.value.parse::<u8>().unwrap_or(75).clamp(5, 100);
-                    let mut draft = self.brightness_draft.unwrap_or(current_val);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(c.label).size(17.0).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            pill(
-                                ui,
-                                &format!("{draft}%"),
-                                accent(),
-                                smart_bg(),
-                                smart_border(),
-                            );
-                        });
-                    });
-                    small(ui, c.detail);
-                    ui.add_space(8.0);
-                    let slider = ui.add_enabled(
-                        !self.snap.busy,
-                        egui::Slider::new(&mut draft, 5..=100)
-                            .suffix("%")
-                            .show_value(false),
+    /// Selectable list row with a radio mark. Returns true when clicked.
+    fn choice_row(
+        &mut self,
+        ui: &mut Ui,
+        id: impl std::hash::Hash,
+        title: &str,
+        desc: &str,
+        selected: bool,
+        enabled: bool,
+    ) -> bool {
+        let id = ui.id().with(("choice", id));
+        let bg_slot = ui.painter().add(egui::Shape::Noop);
+        let s = anim_bool(ui, id.with("s"), selected, 0.22);
+        let ir = Frame::new()
+            .inner_margin(Margin::symmetric(18, 14))
+            .show(ui, |ui| {
+                let w = ui.available_width();
+                ui.set_width(w);
+                ui.horizontal_top(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    let c = r.center() + Vec2::new(0.0, 1.0);
+                    ui.painter().circle_stroke(
+                        c,
+                        8.0,
+                        Stroke::new(1.5_f32, mix(line_strong(), accent(), s)),
                     );
-                    if slider.changed() {
-                        self.brightness_draft = Some(draft);
+                    if s > 0.01 {
+                        ui.painter().circle_filled(c, 4.5 * ease_out(s), accent());
                     }
-                    if slider.drag_stopped() || (slider.clicked() && !slider.dragged()) {
-                        self.brightness_draft = None;
-                        self.send(Command::Set("brightness".into(), draft.to_string()));
-                    }
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        for preset in [10u8, 25, 50, 75, 100] {
-                            let active = current_val == preset;
-                            let btn = egui::Button::new(
-                                RichText::new(format!("{preset}%")).color(if active {
-                                    primary_text()
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(w - 32.0, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(w - 32.0);
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            text_label(
+                                ui,
+                                title,
+                                f_semi(14.0),
+                                if selected {
+                                    text()
                                 } else {
-                                    text_color()
-                                }),
-                            )
-                            .fill(if active { primary_fill() } else { button_bg() })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if active { primary_fill() } else { border() },
-                            ));
-                            if ui.add_enabled(!self.snap.busy, btn).clicked() {
-                                self.brightness_draft = None;
-                                self.send(Command::Set("brightness".into(), preset.to_string()));
-                            }
-                        }
-                    });
-                });
-                ui.add_space(8.0);
-                continue;
-            }
-
-            card().show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                let suffix = match c.id {
-                    "refresh_rate" => " Hz",
-                    "limit" | "keyboard" => "%",
-                    _ => "",
-                };
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(c.label).size(17.0).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        pill(
-                            ui,
-                            &format!("{}{suffix}", pretty(&c.value)),
-                            accent(),
-                            smart_bg(),
-                            smart_border(),
-                        );
-                    });
-                });
-                small(ui, c.detail);
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    for v in &c.options {
-                        let selected = *v == c.value;
-                        let label = format!("{}{suffix}", pretty(v));
-                        let btn =
-                            egui::Button::new(RichText::new(label).strong().color(if selected {
-                                primary_text()
-                            } else {
-                                text_color()
-                            }))
-                            .fill(if selected {
-                                primary_fill()
-                            } else {
-                                button_bg()
-                            })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if selected { primary_fill() } else { border() },
-                            ))
-                            .min_size(Vec2::new(82.0, 30.0));
-                        if ui.add_enabled(!self.snap.busy, btn).clicked() {
-                            self.send(Command::Set(c.id.into(), v.clone()));
-                        }
-                    }
+                                    mix(muted(), text(), 0.6)
+                                },
+                            );
+                            para(ui, desc);
+                        },
+                    );
                 });
             });
-            ui.add_space(8.0);
+        let row_rect = ir.response.rect;
+        let clickable = enabled && !selected;
+        let sense = if clickable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let r = ui.interact(row_rect, id, sense);
+        let h = anim_bool(ui, id.with("h"), r.hovered() && clickable, 0.12);
+        let fill = mix(
+            mix(Color32::TRANSPARENT, accent_soft(), s * 0.8),
+            raised(),
+            h * 0.8,
+        );
+        if fill.a() > 0 {
+            ui.painter().set(
+                bg_slot,
+                egui::Shape::rect_filled(row_rect.shrink(4.0), CornerRadius::same(9), fill),
+            );
+        }
+        if clickable {
+            r.on_hover_cursor(CursorIcon::PointingHand).clicked()
+        } else {
+            false
+        }
+    }
+}
+
+impl App {
+    fn device(&mut self, ui: &mut Ui) {
+        let busy = self.snap.busy;
+        page_header(
+            ui,
+            "Device",
+            "Display and hardware settings your firmware lets PulseControl change.",
+            |ui| {
+                if button(ui, "Rescan", Btn::Ghost).clicked() {
+                    self.send(Command::Scan);
+                }
+            },
+        );
+        let controls = self.snap.controls.clone();
+        let has_power = controls.iter().any(|c| c.id == "power");
+
+        // ── Display ──
+        let brightness = controls.iter().find(|c| c.id == "brightness").cloned();
+        let refresh = controls.iter().find(|c| c.id == "refresh_rate").cloned();
+        if brightness.is_some() || refresh.is_some() {
+            section(ui, "Display", "");
+            group(ui, |ui| {
+                if let Some(c) = &brightness {
+                    let current = c.value.parse::<f32>().unwrap_or(75.0).clamp(5.0, 100.0);
+                    let mut v = self.brightness_draft.unwrap_or(current);
+                    pad(ui, 18, 16, |ui| {
+                        ui.horizontal(|ui| {
+                            strong(ui, "Brightness");
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                text_label(ui, format!("{v:.0}%"), f_disp(20.0), text());
+                            });
+                        });
+                        let r = slider(ui, &mut v, 5.0, 100.0, !busy);
+                        if r.changed() {
+                            self.brightness_draft = Some(v);
+                        }
+                        if r.drag_stopped() || (r.clicked() && !r.dragged()) {
+                            self.brightness_draft = None;
+                            self.send(Command::Set("brightness".into(), format!("{v:.0}")));
+                        }
+                        caption(
+                            ui,
+                            "Built-in screen only. External monitors use their own buttons.",
+                        );
+                    });
+                }
+                if let Some(c) = &refresh {
+                    if brightness.is_some() {
+                        divider(ui);
+                    }
+                    let labels: Vec<String> = c.options.iter().map(|o| format!("{o} Hz")).collect();
+                    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                    let w = segmented_width(ui, &refs);
+                    let sel = c.options.iter().position(|o| *o == c.value);
+                    let mut desc =
+                        "Higher feels smoother when scrolling; lower saves battery.".to_string();
+                    if self.snap.smart.enabled && self.snap.smart.display {
+                        desc.push_str(" Smart Mode adjusts this automatically.");
+                    }
+                    row(ui, "Refresh rate", &desc, w, |ui| {
+                        if let Some(i) = segmented(ui, "refresh", &refs, sel, !busy, 0.0) {
+                            self.send(Command::Set("refresh_rate".into(), c.options[i].clone()));
+                        }
+                    });
+                }
+            });
         }
 
-        ui.add_space(4.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Missing a hardware control?").size(16.5).strong());
-            small(
-                ui,
-                "Some vendor features (like Lenovo GameZone thermal modes) require administrator access or model-specific drivers.",
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Run diagnostics").clicked() {
-                    self.page = Page::Settings;
-                    self.send(Command::Diagnostics);
-                }
-                #[cfg(windows)]
-                if !self.snap.is_elevated && ui.button("Restart as administrator").clicked() {
-                    match win::restart_elevated() {
-                        Ok(()) => {
-                            self.exiting = true;
-                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        // ── Everything else ──
+        let others: Vec<_> = controls
+            .iter()
+            .filter(|c| {
+                !matches!(
+                    c.id,
+                    "brightness" | "refresh_rate" | "power" | "charge" | "limit" | "charge_type"
+                ) && !(c.id == "thermal" && !has_power)
+            })
+            .cloned()
+            .collect();
+        if !others.is_empty() {
+            section(ui, "Hardware", "");
+            group(ui, |ui| {
+                for (i, c) in others.iter().enumerate() {
+                    if i > 0 {
+                        divider(ui);
+                    }
+                    if c.id == "keyboard" {
+                        let current = c.value.parse::<f32>().unwrap_or(0.0).clamp(0.0, 100.0);
+                        let mut v = self.keyboard_draft.unwrap_or(current);
+                        pad(ui, 18, 16, |ui| {
+                            ui.horizontal(|ui| {
+                                strong(ui, c.label);
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    text_label(ui, format!("{v:.0}%"), f_disp(20.0), text());
+                                });
+                            });
+                            let r = slider(ui, &mut v, 0.0, 100.0, !busy);
+                            if r.changed() {
+                                self.keyboard_draft = Some(v);
+                            }
+                            if r.drag_stopped() || (r.clicked() && !r.dragged()) {
+                                self.keyboard_draft = None;
+                                self.send(Command::Set("keyboard".into(), format!("{v:.0}")));
+                            }
+                        });
+                        continue;
+                    }
+                    let (title, desc) = match c.id {
+                        "usb" => (
+                            "Always-on USB",
+                            "Lets a USB port charge your phone while the laptop sleeps or is switched off. Uses a little battery.",
+                        ),
+                        "thermal" => (
+                            "Fan & thermal profile",
+                            "Firmware fan behaviour. Performance requires the charger.",
+                        ),
+                        _ => (c.label, c.detail),
+                    };
+                    let labels: Vec<String> =
+                        c.options.iter().map(|o| option_label(c.id, o)).collect();
+                    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+                    let w = segmented_width(ui, &refs);
+                    let sel = c.options.iter().position(|o| *o == c.value);
+                    row(ui, title, desc, w, |ui| {
+                        if let Some(i) = segmented(ui, ("ctl", c.id), &refs, sel, !busy, 0.0) {
+                            self.send(Command::Set(c.id.into(), c.options[i].clone()));
                         }
-                        Err(e) => self.local_error = e,
+                    });
+                }
+            });
+        }
+
+        if controls.is_empty() && !busy {
+            section(ui, "Nothing to adjust yet", "");
+        }
+        section(ui, "Missing something?", "");
+        group(ui, |ui| {
+            row(
+                ui,
+                "Check what's supported",
+                "Some vendor features need administrator rights or model-specific drivers. Diagnostics shows exactly what PulseControl can see.",
+                260.0,
+                |ui| {
+                    #[cfg(windows)]
+                    if !self.snap.is_elevated
+                        && button(ui, "Restart as admin", Btn::Ghost).clicked()
+                    {
+                        self.restart_admin(ui);
+                    }
+                    if button(ui, "Run diagnostics", Btn::Secondary).clicked() {
+                        self.page = Page::Settings;
+                        self.send(Command::Diagnostics);
+                    }
+                },
+            );
+        });
+    }
+
+    fn automation(&mut self, ui: &mut Ui) {
+        page_header(
+            ui,
+            "Automation",
+            "Let PulseControl adapt to you, or set up your own rules.",
+            |_| {},
+        );
+
+        // ── Smart Mode ──
+        section(
+            ui,
+            "Smart Mode",
+            "Choose exactly what Smart Mode may change. Everything is decided on this computer.",
+        );
+        let mut f = self.snap.smart.features();
+        let before = f;
+        let reason = if !f.enabled {
+            "Off. Nothing below will change unless you turn this on.".to_string()
+        } else if self.snap.paused {
+            "Automation is paused.".into()
+        } else if !self.snap.hold.is_empty() {
+            format!(
+                "Paused · {}",
+                self.snap.hold.trim_start_matches("Manual override · ")
+            )
+        } else if self.snap.insight.reason.is_empty() {
+            "Starting…".into()
+        } else {
+            format!("Right now: {}", self.snap.insight.reason)
+        };
+        let has_refresh = self.snap.controls.iter().any(|c| c.id == "refresh_rate");
+        let has_profile = self.profile_control().is_some();
+        let has_charge = self
+            .snap
+            .controls
+            .iter()
+            .any(|c| c.id == "charge" || c.id == "limit");
+        group(ui, |ui| {
+            row(ui, "Smart Mode", &reason, 50.0, |ui| {
+                if toggle(ui, f.enabled).clicked() {
+                    f.enabled = !f.enabled;
+                }
+            });
+            divider(ui);
+            let master = f.enabled;
+            ui.scope(|ui| {
+                if !master {
+                    ui.multiply_opacity(0.55);
+                }
+                let feature = |ui: &mut Ui, title: &str, desc: &str, on: &mut bool, avail: bool| {
+                    let d = if avail {
+                        desc.to_string()
+                    } else {
+                        format!("{desc} Not supported on this device.")
+                    };
+                    row(ui, title, &d, 50.0, |ui| {
+                        let r = ui.add_enabled_ui(avail, |ui| toggle(ui, *on)).inner;
+                        if r.clicked() {
+                            *on = !*on;
+                        }
+                    });
+                };
+                feature(
+                    ui,
+                    "Power mode",
+                    "Quiet on battery, Balanced when plugged in, Performance when the processor stays busy on the charger.",
+                    &mut f.power,
+                    has_profile,
+                );
+                divider(ui);
+                feature(
+                    ui,
+                    "Battery care",
+                    "Holds the charge lower (Conservation or 80%) once you've been plugged in for 15 minutes.",
+                    &mut f.battery,
+                    has_charge,
+                );
+                divider(ui);
+                let mut prep = f.prepare;
+                feature(
+                    ui,
+                    "Predictive full charge",
+                    "Charges to 100% shortly before the time you usually unplug. Needs Battery care.",
+                    &mut prep,
+                    has_charge && f.battery,
+                );
+                f.prepare = prep;
+                divider(ui);
+                feature(
+                    ui,
+                    "Refresh rate",
+                    "Lowest refresh rate on battery, highest when plugged in.",
+                    &mut f.display,
+                    has_refresh,
+                );
+            });
+            divider(ui);
+            let hold = !self.snap.hold.is_empty();
+            row(
+                ui,
+                "Take a break",
+                "Stop Smart Mode for a while, for example while gaming on battery. Changing a setting yourself also pauses it for an hour.",
+                230.0,
+                |ui| {
+                    if hold {
+                        if button(ui, "Resume", Btn::Secondary).clicked() {
+                            self.send(Command::ResumeSmart);
+                        }
+                    } else {
+                        if button_ex(ui, "4 hours", Btn::Secondary, f.enabled, 0.0).clicked() {
+                            self.send(Command::PauseSmart(240));
+                        }
+                        if button_ex(ui, "1 hour", Btn::Secondary, f.enabled, 0.0).clicked() {
+                            self.send(Command::PauseSmart(60));
+                        }
+                    }
+                },
+            );
+        });
+        if f != before {
+            self.set_features(f);
+        }
+
+        // ── Rules ──
+        section(
+            ui,
+            "Rules",
+            "Rules win over Smart Mode. If two rules change the same setting, the higher one wins.",
+        );
+        let mut rules = self.snap.rules.clone();
+        let controls = self.snap.controls.clone();
+        let mut edited = false;
+        let mut remove = None;
+        let mut swap = None;
+        let len = rules.len();
+        group(ui, |ui| {
+            let paused = self.snap.paused;
+            row(
+                ui,
+                "Run rules",
+                if paused {
+                    "Paused. Neither rules nor Smart Mode will change anything."
+                } else {
+                    "Rules are checked every few seconds."
+                },
+                50.0,
+                |ui| {
+                    if toggle(ui, !paused).clicked() {
+                        self.send(Command::Pause(!paused));
+                    }
+                },
+            );
+            for (i, r) in rules.iter_mut().enumerate() {
+                divider(ui);
+                let cond = match r.trigger.as_str() {
+                    "ac" => "When plugged in".to_string(),
+                    "battery" => "When on battery".to_string(),
+                    "below" => format!("When battery is at or below {}%", r.argument),
+                    "above" => format!("When battery is at or above {}%", r.argument),
+                    "process" => format!("While {} is running", r.argument),
+                    "absent" => format!("While {} is not running", r.argument),
+                    _ => format!("{} {}", pretty(&r.trigger), r.argument),
+                };
+                let ctl_label = controls
+                    .iter()
+                    .find(|c| c.id == r.control)
+                    .map(|c| c.label.to_string())
+                    .unwrap_or_else(|| pretty(&r.control));
+                let action = format!(
+                    "Set {} to {}",
+                    ctl_label,
+                    option_label(&r.control, &r.value)
+                );
+                row(ui, &cond, &action, 230.0, |ui| {
+                    if button(ui, "Remove", Btn::Ghost).clicked() {
+                        remove = Some(i);
+                    }
+                    if button_ex(ui, "Down", Btn::Ghost, i + 1 < len, 0.0).clicked() {
+                        swap = Some((i, i + 1));
+                    }
+                    if button_ex(ui, "Up", Btn::Ghost, i > 0, 0.0).clicked() {
+                        swap = Some((i - 1, i));
+                    }
+                    if toggle(ui, r.enabled).clicked() {
+                        r.enabled = !r.enabled;
+                        edited = true;
+                    }
+                });
+            }
+        });
+        if let Some(i) = remove {
+            rules.remove(i);
+            edited = true;
+        }
+        if let Some((a, b)) = swap {
+            if b < rules.len() {
+                rules.swap(a, b);
+                edited = true;
+            }
+        }
+        if edited {
+            self.send(Command::Rules(rules));
+        }
+
+        // ── Rule builder ──
+        ui.add_space(12.0);
+        group(ui, |ui| {
+            pad(ui, 18, 16, |ui| {
+                strong(ui, "New rule");
+                ui.add_space(4.0);
+                let ts = [
+                    ("ac", "When plugged in"),
+                    ("battery", "When on battery"),
+                    ("below", "When battery is at or below"),
+                    ("above", "When battery is at or above"),
+                    ("process", "While an app is running"),
+                    ("absent", "While an app is not running"),
+                ];
+                self.trigger = self.trigger.min(ts.len() - 1);
+                if controls.is_empty() {
+                    para(
+                        ui,
+                        "Rules need at least one adjustable setting, and none were detected.",
+                    );
+                    return;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    egui::ComboBox::from_id_salt("trigger")
+                        .width(230.0)
+                        .selected_text(ts[self.trigger].1)
+                        .show_ui(ui, |ui| {
+                            for (i, t) in ts.iter().enumerate() {
+                                ui.selectable_value(&mut self.trigger, i, t.1);
+                            }
+                        });
+                    if self.trigger == 2 || self.trigger == 3 {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.argument)
+                                .hint_text("e.g. 30")
+                                .desired_width(60.0)
+                                .margin(Margin::symmetric(8, 6)),
+                        );
+                        para(ui, "%");
+                    } else if self.trigger >= 4 {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.argument)
+                                .hint_text("app.exe")
+                                .desired_width(150.0)
+                                .margin(Margin::symmetric(8, 6)),
+                        );
+                        egui::ComboBox::from_id_salt("rule_pick_running")
+                            .selected_text("Running apps")
+                            .width(140.0)
+                            .show_ui(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.rule_app_search)
+                                        .hint_text("Filter…"),
+                                );
+                                let q = self.rule_app_search.trim().to_ascii_lowercase();
+                                for item in &self.snap.running_apps {
+                                    if !q.is_empty() && !item.exe.contains(&q) {
+                                        continue;
+                                    }
+                                    if ui.selectable_label(false, &item.exe).clicked() {
+                                        self.argument = item.exe.clone();
+                                    }
+                                }
+                            });
+                    }
+                });
+                self.control = self.control.min(controls.len() - 1);
+                let prev = self.control;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+                    para(ui, "set");
+                    egui::ComboBox::from_id_salt("control")
+                        .width(230.0)
+                        .selected_text(controls[self.control].label)
+                        .show_ui(ui, |ui| {
+                            for (i, c) in controls.iter().enumerate() {
+                                ui.selectable_value(&mut self.control, i, c.label);
+                            }
+                        });
+                    if self.control != prev {
+                        self.value = 0;
+                    }
+                    let c = &controls[self.control];
+                    if !c.options.is_empty() {
+                        self.value = self.value.min(c.options.len() - 1);
+                        para(ui, "to");
+                        egui::ComboBox::from_id_salt("value")
+                            .width(140.0)
+                            .selected_text(option_label(c.id, &c.options[self.value]))
+                            .show_ui(ui, |ui| {
+                                for (i, v) in c.options.iter().enumerate() {
+                                    ui.selectable_value(&mut self.value, i, option_label(c.id, v));
+                                }
+                            });
+                    }
+                });
+                ui.add_space(6.0);
+                let c = controls[self.control].clone();
+                if !c.options.is_empty() && button(ui, "Add rule", Btn::Primary).clicked() {
+                    let arg = if self.trigger >= 2 {
+                        self.argument.trim().to_string()
+                    } else {
+                        String::new()
+                    };
+                    if arg.contains(['\t', '\r', '\n']) {
+                        self.flash(
+                            true,
+                            "That rule value contains characters that can't be saved.",
+                        );
+                        return;
+                    }
+                    let raw = format!(
+                        "1\t{}\t{}\t{}\t{}",
+                        ts[self.trigger].0, arg, c.id, c.options[self.value]
+                    );
+                    if let Some(r) = Rule::parse(&raw) {
+                        let mut all = self.snap.rules.clone();
+                        all.push(r);
+                        self.send(Command::Rules(all));
+                        self.argument.clear();
+                    } else if self.trigger == 2 || self.trigger == 3 {
+                        self.flash(true, "Enter a battery percentage between 0 and 100.");
+                    } else {
+                        self.flash(
+                            true,
+                            "Enter an app's executable name, for example code.exe.",
+                        );
                     }
                 }
             });
@@ -2472,1229 +3559,837 @@ impl App {
     }
 
     #[cfg(windows)]
-    fn efficiency_mode(&mut self, ui: &mut egui::Ui) {
+    fn efficiency_mode(&mut self, ui: &mut Ui) {
+        let busy = self.snap.busy;
         page_header(
             ui,
-            "WINDOWS PROCESS PRIORITY",
             "Efficiency Mode",
-            "Prevent Windows 11 Efficiency Mode (EcoQoS) from throttling WhatsApp or any application you choose.",
+            "Stop Windows from slowing down apps that need to react in the background.",
             |ui| {
-                if ui.button("Refresh status").clicked() {
+                if button(ui, "Refresh", Btn::Ghost).clicked() {
                     self.send(Command::RefreshAppGuard);
                 }
             },
         );
 
+        // ── WhatsApp ──
+        section(ui, "WhatsApp Desktop", "");
         let wa = self.snap.whatsapp_status.clone();
-        let hero_frame = if wa.is_protected_fully {
-            tinted_card(emerald_bg(), emerald_border())
-        } else {
-            tinted_card(panel(), whatsapp_green())
-        };
-
-        hero_frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                paint_icon(ui, IconKind::WhatsApp, 28.0, whatsapp_green());
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new("WhatsApp Desktop — Disable Efficiency Mode")
-                                .size(19.0)
-                                .strong(),
-                        );
-                        if wa.is_protected_fully && wa.live_guard_enabled {
-                            pill(ui, "Protected", emerald(), panel(), emerald_border());
-                        } else if wa.is_protected_fully {
-                            pill(ui, "Policy Active", emerald(), panel(), emerald_border());
+        let any_layer = wa.ifeo_active || wa.webview2_flags_active || wa.uwp_bg_active;
+        group(ui, |ui| {
+            Frame::new().inner_margin(Margin {
+                left: 22,
+                right: 22,
+                top: 20,
+                bottom: 2,
+            }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal(|ui| {
+                    icon(ui, IconKind::WhatsApp, 26.0, wa_green());
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        text_label(ui, "Keep WhatsApp responsive", f_semi(16.0), text());
+                        let (s, c) = if wa.is_protected_fully {
+                            ("Fixed — messages, notifications and calls arrive on time.", accent())
+                        } else if any_layer {
+                            ("Partly fixed — re-apply to finish the remaining steps.", warn())
                         } else {
-                            pill(
-                                ui,
-                                "Throttling Possible",
-                                amber(),
-                                amber_bg(),
-                                amber_border(),
-                            );
-                        }
+                            ("Not fixed — Windows may hold back messages while WhatsApp is in the background.", warn())
+                        };
+                        text_label(ui, s, f_body(13.0), c);
                     });
-                    small(
-                        ui,
-                        "One-click permanent fix for WhatsApp Desktop and its embedded WebView2 runtime.",
-                    );
                 });
-            });
-
-            ui.add_space(8.0);
-            Frame::new()
-                .fill(panel())
-                .stroke(Stroke::new(1.0_f32, border()))
-                .corner_radius(CornerRadius::same(9))
-                .inner_margin(Margin::symmetric(12, 9))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.label(RichText::new("Why this is needed").size(13.5).strong());
-                    small(
-                        ui,
-                        "Windows 11 automatically puts WhatsApp Desktop and its WebView2 processes into Efficiency Mode (EcoQoS) whenever the window is minimized, covered by another window, or idle. This throttles CPU scheduling and timers — causing delayed messages, late notifications, and sluggish wake-ups.",
-                    );
-                });
-
-            ui.add_space(8.0);
-            ui.label(RichText::new("What this fix does").size(13.5).strong());
-            ui.add_space(3.0);
-
-            ui.columns(4, |cols| {
-                let proc_sub = format!(
-                    "Clears EcoQoS live ({} app, {} WebView2)",
-                    wa.running_count, wa.webview2_count
+                ui.add_space(10.0);
+                strong(ui, "Why this happens");
+                para(
+                    ui,
+                    "To save power, Windows 11 puts background apps into Efficiency Mode (EcoQoS). WhatsApp Desktop and the browser engine inside it (WebView2) get throttled as soon as the window is minimised or covered. The result: messages arrive late, notifications show up only when you open the app, and incoming calls can be missed.",
                 );
-                let uwp_sub = if wa.installed_pfns.is_empty() {
-                    "Allows Store app background execution".to_string()
-                } else {
-                    format!(
-                        "Allows Store background & Battery Saver bypass ({} pkg)",
-                        wa.installed_pfns.len()
-                    )
-                };
-                let uwp_ok = wa.uwp_bg_active || wa.installed_pfns.is_empty();
-                let tiles = [
-                    (
-                        "Live EcoQoS Guard",
-                        if wa.live_guard_enabled { "Active" } else { "Off" },
-                        wa.live_guard_enabled,
-                        proc_sub.as_str(),
-                    ),
-                    (
-                        "IFEO Registry Policy",
-                        if wa.ifeo_active { "Active" } else { "Not set" },
-                        wa.ifeo_active,
-                        "Sets UseEcoQoS = 0 across reboots & updates",
-                    ),
-                    (
-                        "WebView2 Anti-Throttle",
-                        if wa.webview2_flags_active {
-                            "Active"
-                        } else {
-                            "Not set"
-                        },
-                        wa.webview2_flags_active,
-                        "Disables timer & occlusion throttling flags",
-                    ),
-                    (
-                        "Background Access",
-                        if wa.uwp_bg_active {
-                            "Allowed"
-                        } else if wa.installed_pfns.is_empty() {
-                            "N/A"
-                        } else {
-                            "Restricted"
-                        },
-                        uwp_ok,
-                        uwp_sub.as_str(),
-                    ),
-                ];
-                for (idx, (title_s, state_s, ok, sub)) in tiles.into_iter().enumerate() {
-                    Frame::new()
-                        .fill(panel())
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if ok { emerald_border() } else { border() },
-                        ))
-                        .corner_radius(CornerRadius::same(9))
-                        .inner_margin(Margin::same(10))
-                        .show(&mut cols[idx], |ui| {
-                            ui.set_min_height(74.0);
-                            ui.set_min_width(ui.available_width());
-                            small(ui, title_s);
-                            ui.label(
-                                RichText::new(state_s)
-                                    .size(14.5)
-                                    .strong()
-                                    .color(if ok { emerald() } else { amber() }),
-                            );
-                            small(ui, sub);
-                        });
-                }
+                ui.add_space(8.0);
+                strong(ui, "What the fix changes");
             });
-
-            ui.add_space(10.0);
-            ui.horizontal_wrapped(|ui| {
-                let primary_label = if wa.is_protected_fully {
-                    "Re-apply & Restart WhatsApp"
-                } else {
-                    "Fix WhatsApp Permanently"
-                };
-                if ui
-                    .add_enabled(
-                        !self.snap.busy,
-                        egui::Button::new(
-                            RichText::new(primary_label).strong().color(Color32::WHITE),
-                        )
-                        .fill(whatsapp_green())
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(8))
-                        .min_size(Vec2::new(190.0, 36.0)),
-                    )
-                    .clicked()
-                {
-                    self.send(Command::FixWhatsApp {
-                        restart: self.wa_restart,
+            let layers = [
+                (
+                    wa.live_guard_enabled,
+                    "Lifts throttling right now",
+                    format!(
+                        "Takes the running WhatsApp processes out of Efficiency Mode and keeps them out ({} app, {} WebView2 process{}).",
+                        wa.running_count,
+                        wa.webview2_count,
+                        if wa.webview2_count == 1 { "" } else { "es" }
+                    ),
+                ),
+                (
+                    wa.ifeo_active,
+                    "Makes it permanent",
+                    "A Windows policy (Image File Execution Options) that tells Windows never to apply Efficiency Mode to WhatsApp — survives restarts and updates.".to_string(),
+                ),
+                (
+                    wa.webview2_flags_active,
+                    "Stops the browser engine from sleeping",
+                    "Turns off WebView2's own background timer and hidden-window throttling for WhatsApp.".to_string(),
+                ),
+                (
+                    wa.uwp_bg_active || wa.installed_pfns.is_empty(),
+                    "Allows background activity",
+                    if wa.installed_pfns.is_empty() {
+                        "Store-app background permission — not needed for this installation.".to_string()
+                    } else {
+                        "Lets the Microsoft Store version run in the background, even in Battery Saver.".to_string()
+                    },
+                ),
+            ];
+            for (ok, title, desc) in layers {
+                pad(ui, 22, 6, |ui| {
+                    ui.horizontal_top(|ui| {
+                        mark(ui, ok);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            text_label(ui, title, f_semi(13.5), text());
+                            para(ui, desc);
+                        });
                     });
-                }
-                ui.checkbox(&mut self.wa_restart, "Restart WhatsApp to apply immediately");
-                if wa.ifeo_active || wa.webview2_flags_active || wa.uwp_bg_active {
-                    if ui.button("Revert Fix").clicked() {
+                });
+            }
+            ui.add_space(8.0);
+            divider(ui);
+            let mut restart = self.wa_restart;
+            row(
+                ui,
+                "Restart WhatsApp after applying",
+                "Needed for the change to take effect immediately. Your chats aren't affected.",
+                50.0,
+                |ui| {
+                    if toggle(ui, restart).clicked() {
+                        restart = !restart;
+                    }
+                },
+            );
+            self.wa_restart = restart;
+            divider(ui);
+            pad(ui, 18, 14, |ui| {
+                ui.horizontal(|ui| {
+                    let label = if wa.is_protected_fully {
+                        "Apply again"
+                    } else {
+                        "Fix WhatsApp"
+                    };
+                    if button_ex(ui, label, Btn::Primary, !busy, 140.0).clicked() {
+                        self.send(Command::FixWhatsApp {
+                            restart: self.wa_restart,
+                        });
+                    }
+                    if any_layer && button_ex(ui, "Undo fix", Btn::Ghost, !busy, 0.0).clicked() {
                         self.send(Command::RevertWhatsApp);
                     }
-                }
-            });
-            ui.add_space(3.0);
-            small(
-                ui,
-                "Prompts for Administrator permission once to apply the permanent Windows policy. Use Revert Fix anytime to undo.",
-            );
-        });
-
-        ui.add_space(14.0);
-
-        // Quick-Add Presets
-        ui.label(RichText::new("Quick-add popular apps").size(16.5).strong());
-        small(
-            ui,
-            "Exempt an app immediately so Windows keeps it responsive in the background.",
-        );
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            for preset in ecoguard::presets() {
-                let already = self
-                    .snap
-                    .protected_apps
-                    .iter()
-                    .any(|a| a.name.eq_ignore_ascii_case(&preset.name));
-                let label = if already {
-                    format!("Added · {}", preset.name)
-                } else {
-                    format!("+ {}", preset.name)
-                };
-                let btn = egui::Button::new(RichText::new(label).color(if already {
-                    emerald()
-                } else {
-                    text_color()
-                }))
-                .fill(if already { emerald_bg() } else { button_bg() })
-                .stroke(Stroke::new(
-                    1.0_f32,
-                    if already { emerald_border() } else { border() },
-                ));
-                if ui.add_enabled(!already && !self.snap.busy, btn).clicked() {
-                    self.send(Command::AddProtectedApp {
-                        app: preset,
-                        apply_permanent: false,
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        caption(ui, "Windows asks for administrator permission once.");
                     });
-                }
-            }
+                });
+            });
         });
 
-        ui.add_space(12.0);
-
-        // Add Any App Card
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(
-                RichText::new("Disable Efficiency Mode for any app")
-                    .size(17.5)
-                    .strong(),
-            );
-            small(
-                ui,
-                "Pick any running app on your computer or enter an executable name to exempt it from Windows EcoQoS throttling.",
-            );
-            ui.add_space(8.0);
-
-            ui.columns(2, |cols| {
-                cols[0].vertical(|ui| {
-                    ui.label(RichText::new("Pick from running apps").size(13.5).strong());
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.app_search)
-                            .hint_text("Filter running processes…")
-                            .desired_width(ui.available_width()),
-                    );
-                    ui.add_space(4.0);
-                    let query = self.app_search.trim().to_ascii_lowercase();
-                    let running = self.snap.running_apps.clone();
-                    Frame::new()
-                        .fill(surface_alt())
-                        .stroke(Stroke::new(1.0_f32, border()))
-                        .corner_radius(CornerRadius::same(8))
-                        .inner_margin(Margin::same(6))
-                        .show(ui, |ui| {
-                            egui::ScrollArea::vertical()
-                                .id_salt("running_apps_scroll")
-                                .max_height(172.0)
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    let mut shown = 0usize;
-                                    for item in &running {
-                                        if !query.is_empty() && !item.exe.contains(&query) {
-                                            continue;
-                                        }
-                                        shown += 1;
-                                        let selected = self
-                                            .app_exe
-                                            .trim()
-                                            .eq_ignore_ascii_case(&item.exe);
-                                        let txt = if item.count > 1 {
-                                            format!("{} ({})", item.exe, item.count)
-                                        } else {
-                                            item.exe.clone()
-                                        };
-                                        if ui.selectable_label(selected, txt).clicked() {
-                                            self.app_exe = item.exe.clone();
-                                            self.app_name = nice_display_name(&item.exe);
-                                        }
-                                    }
-                                    if shown == 0 {
-                                        small(ui, "No matching running processes found.");
-                                    }
-                                });
-                        });
-                });
-
-                cols[1].vertical(|ui| {
-                    ui.label(RichText::new("App configuration").size(13.5).strong());
-                    small(ui, "Display name");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.app_name)
-                            .hint_text("e.g. OBS Studio")
-                            .desired_width(ui.available_width()),
-                    );
-                    small(ui, "Executable name(s) (comma-separated)");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.app_exe)
-                            .hint_text("e.g. obs64.exe")
-                            .desired_width(ui.available_width()),
-                    );
-                    small(ui, "UWP / Store package keyword (optional)");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.app_pattern)
-                            .hint_text("Optional, e.g. WhatsApp or MSTeams")
-                            .desired_width(ui.available_width()),
-                    );
-                    ui.add_space(4.0);
-                    small(ui, "Target CPU priority");
-                    ui.horizontal(|ui| {
-                        for (idx, lbl) in ["Normal", "Above Normal", "High"].into_iter().enumerate() {
-                            let active = self.app_priority == idx;
-                            let btn = egui::Button::new(RichText::new(lbl).size(12.5).color(
-                                if active { primary_text() } else { text_color() },
-                            ))
-                            .fill(if active { primary_fill() } else { button_bg() })
-                            .stroke(Stroke::new(
-                                1.0_f32,
-                                if active { primary_fill() } else { border() },
-                            ));
-                            if ui.add(btn).clicked() {
-                                self.app_priority = idx;
+        // ── Other apps ──
+        section(
+            ui,
+            "Other apps",
+            "The same protection works for any app — chat, music, calls or anything that misbehaves in the background.",
+        );
+        let apps = self.snap.protected_apps.clone();
+        let statuses = self.snap.app_guard_statuses.clone();
+        let others: Vec<_> = apps
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| !a.package_pattern.eq_ignore_ascii_case("whatsapp"))
+            .collect();
+        if !others.is_empty() {
+            group(ui, |ui| {
+                for (n, (idx, app)) in others.iter().enumerate() {
+                    if n > 0 {
+                        divider(ui);
+                    }
+                    let st = statuses
+                        .get(*idx)
+                        .filter(|s| s.name == app.name)
+                        .or_else(|| statuses.iter().find(|s| s.name == app.name));
+                    let running = st.map(|s| s.running_count).unwrap_or(0);
+                    let webviews = st.map(|s| s.webview2_count).unwrap_or(0);
+                    let permanent = st.is_some_and(|s| s.ifeo_active);
+                    let mut bits = vec![app.executables.join(", ")];
+                    bits.push(match (running, webviews) {
+                        (0, _) => "not running".into(),
+                        (r, 0) => format!("running ({r})"),
+                        (r, w) => format!("running ({r} + {w} WebView2)"),
+                    });
+                    if st.is_some_and(|s| s.webview2_flags_active) {
+                        bits.push("WebView2 throttling off".into());
+                    }
+                    if st.is_some_and(|s| s.uwp_bg_active) {
+                        bits.push("background allowed".into());
+                    }
+                    if permanent {
+                        bits.push("permanent".into());
+                    }
+                    if app.priority != "normal" {
+                        bits.push(format!("{} priority", pretty(&app.priority).to_lowercase()));
+                    }
+                    let desc = bits.join(" · ");
+                    let live = app.live_guard;
+                    let name = app.name.clone();
+                    row(ui, &app.name, &desc, 300.0, |ui| {
+                        if button(ui, "Remove", Btn::Ghost).clicked() {
+                            self.send(Command::RemoveProtectedApp {
+                                name: name.clone(),
+                                remove_policy: permanent,
+                            });
+                        }
+                        if permanent {
+                            if button(ui, "Make temporary", Btn::Ghost).clicked() {
+                                self.send(Command::RemoveAppPermanentPolicy(name.clone()));
                             }
+                        } else if button(ui, "Make permanent", Btn::Ghost).clicked() {
+                            self.send(Command::ApplyAppPermanentPolicy(name.clone()));
+                        }
+                        if toggle(ui, live)
+                            .on_hover_text(
+                                "Keep this app out of Efficiency Mode while PulseControl runs",
+                            )
+                            .clicked()
+                        {
+                            self.send(Command::ToggleAppLiveGuard {
+                                name: name.clone(),
+                                enabled: !live,
+                            });
                         }
                     });
-                    ui.add_space(4.0);
-                    ui.checkbox(&mut self.app_live, "Keep EcoQoS cleared automatically (Live Guard)");
-                    ui.checkbox(&mut self.app_webview2, "Also exempt child WebView2 processes");
-                    ui.checkbox(
-                        &mut self.app_permanent,
-                        "Apply permanent Windows IFEO policy now (prompts UAC)",
-                    );
-                    ui.add_space(6.0);
-                    if primary_btn(ui, "Add Exemption").clicked() {
-                        let exes = ecoguard::normalize_exe_list(&self.app_exe);
-                        if exes.is_empty() {
-                            self.local_error =
-                                "Enter a valid executable name (for example discord.exe).".into();
+                }
+            });
+            ui.add_space(12.0);
+        }
+
+        group(ui, |ui| {
+            pad(ui, 18, 16, |ui| {
+                strong(ui, "Add an app");
+                para(ui, "Start with a common one:");
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    for preset in ecoguard::presets() {
+                        let added = apps
+                            .iter()
+                            .any(|a| a.name.eq_ignore_ascii_case(&preset.name));
+                        let label = if added {
+                            format!("{} added", preset.name)
                         } else {
-                            self.local_error.clear();
-                            let name = if self.app_name.trim().is_empty() {
-                                nice_display_name(&exes[0])
-                            } else {
-                                self.app_name.trim().to_string()
-                            };
-                            let prio = match self.app_priority {
-                                1 => "above_normal",
-                                2 => "high",
-                                _ => "normal",
-                            }
-                            .to_string();
-                            let app = ProtectedApp {
-                                name,
-                                executables: exes,
-                                package_pattern: self.app_pattern.trim().to_string(),
-                                include_webview2: self.app_webview2,
-                                priority: prio,
-                                live_guard: self.app_live,
-                                permanent_policy: self.app_permanent,
-                            };
-                            let perm = self.app_permanent;
+                            format!("+ {}", preset.name)
+                        };
+                        if button_ex(ui, &label, Btn::Secondary, !added && !busy, 0.0).clicked() {
                             self.send(Command::AddProtectedApp {
-                                app,
-                                apply_permanent: perm,
+                                app: preset,
+                                apply_permanent: false,
                             });
-                            self.app_name.clear();
-                            self.app_exe.clear();
-                            self.app_pattern.clear();
                         }
                     }
                 });
-            });
-        });
-
-        ui.add_space(14.0);
-        ui.label(
-            RichText::new(format!(
-                "Exempted applications ({})",
-                self.snap.protected_apps.len()
-            ))
-            .size(17.5)
-            .strong(),
-        );
-        ui.add_space(6.0);
-
-        if self.snap.protected_apps.is_empty() {
-            card().show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                small(
-                    ui,
-                    "No applications exempted yet. Click 'Fix WhatsApp Permanently' or pick any app above.",
+                ui.add_space(8.0);
+                para(ui, "…or pick anything that's running right now:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.app_search)
+                        .hint_text("Search running apps")
+                        .desired_width(f32::INFINITY)
+                        .margin(Margin::symmetric(10, 7)),
                 );
-            });
-        } else {
-            let apps = self.snap.protected_apps.clone();
-            let statuses = self.snap.app_guard_statuses.clone();
-            for (idx, app) in apps.iter().enumerate() {
-                let st = statuses
-                    .get(idx)
-                    .or_else(|| statuses.iter().find(|s| s.name == app.name));
-                let running_cnt = st.map(|s| s.running_count).unwrap_or(0);
-                let wv_cnt = st.map(|s| s.webview2_count).unwrap_or(0);
-                let ifeo = st.is_some_and(|s| s.ifeo_active);
-                let uwp = st.is_some_and(|s| s.uwp_bg_active);
-                let wv_flags = st.is_some_and(|s| s.webview2_flags_active);
-
-                card().show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.vertical(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&app.name).size(16.0).strong());
-                                if running_cnt > 0 {
-                                    let run_lbl = if wv_cnt > 0 {
-                                        format!("Running ({running_cnt} + {wv_cnt} WebView2)")
-                                    } else {
-                                        format!("Running ({running_cnt})")
-                                    };
-                                    pill(ui, &run_lbl, emerald(), emerald_bg(), emerald_border());
-                                } else {
-                                    pill(ui, "Not running", muted(), surface_alt(), border());
-                                }
-                                if ifeo {
-                                    pill(
-                                        ui,
-                                        "IFEO Permanent",
-                                        accent(),
-                                        smart_bg(),
-                                        smart_border(),
+                let q = self.app_search.trim().to_ascii_lowercase();
+                let running = self.snap.running_apps.clone();
+                Frame::new()
+                    .fill(track())
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::same(4))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("running_apps")
+                            .max_height(180.0)
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let mut shown = 0;
+                                for item in &running {
+                                    if !q.is_empty() && !item.exe.contains(&q) {
+                                        continue;
+                                    }
+                                    shown += 1;
+                                    let selected =
+                                        self.app_exe.trim().eq_ignore_ascii_case(&item.exe);
+                                    let (r, resp) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 30.0),
+                                        Sense::click(),
                                     );
+                                    let h = anim_bool(ui, resp.id, resp.hovered(), 0.1);
+                                    let fill = if selected {
+                                        surface()
+                                    } else {
+                                        mix(Color32::TRANSPARENT, surface(), h * 0.7)
+                                    };
+                                    ui.painter().rect_filled(r, CornerRadius::same(6), fill);
+                                    ui.painter().text(
+                                        egui::pos2(r.left() + 10.0, r.center().y),
+                                        Align2::LEFT_CENTER,
+                                        &item.exe,
+                                        f_body(13.0),
+                                        if selected { text() } else { muted() },
+                                    );
+                                    if item.count > 1 {
+                                        ui.painter().text(
+                                            egui::pos2(r.right() - 10.0, r.center().y),
+                                            Align2::RIGHT_CENTER,
+                                            format!("{} processes", item.count),
+                                            f_body(12.0),
+                                            faint(),
+                                        );
+                                    }
+                                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                                        self.app_exe = item.exe.clone();
+                                        self.app_name = nice_display_name(&item.exe);
+                                    }
                                 }
-                                if uwp {
-                                    pill(ui, "UWP BG", emerald(), emerald_bg(), emerald_border());
+                                if shown == 0 {
+                                    pad(ui, 8, 8, |ui| {
+                                        para(ui, "No running app matches that search.");
+                                    });
                                 }
-                                if wv_flags {
-                                    pill(ui, "WebView2", accent(), smart_bg(), smart_border());
-                                }
-                                pill(
-                                    ui,
-                                    &format!("Priority: {}", pretty(&app.priority)),
-                                    muted(),
-                                    surface_alt(),
-                                    border(),
-                                );
                             });
-                            small(ui, app.executables.join(", "));
-                        });
-
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Remove").clicked() {
-                                self.send(Command::RemoveProtectedApp {
-                                    name: app.name.clone(),
-                                    remove_policy: ifeo,
-                                });
-                            }
-                            if ifeo {
-                                if ui.button("Remove Policy").clicked() {
-                                    self.send(Command::RemoveAppPermanentPolicy(app.name.clone()));
-                                }
-                            } else if ui.button("Apply Permanent").clicked() {
-                                self.send(Command::ApplyAppPermanentPolicy(app.name.clone()));
-                            }
-                            let mut live = app.live_guard;
-                            if switch(
+                    });
+                ui.add_space(8.0);
+                ui.columns(2, |cols| {
+                    cols[0].spacing_mut().item_spacing.y = 4.0;
+                    caption(&mut cols[0], "Name");
+                    cols[0].add(
+                        egui::TextEdit::singleline(&mut self.app_name)
+                            .hint_text("e.g. OBS Studio")
+                            .desired_width(f32::INFINITY)
+                            .margin(Margin::symmetric(10, 7)),
+                    );
+                    cols[1].spacing_mut().item_spacing.y = 4.0;
+                    caption(&mut cols[1], "Program file(s), comma separated");
+                    cols[1].add(
+                        egui::TextEdit::singleline(&mut self.app_exe)
+                            .hint_text("e.g. obs64.exe")
+                            .desired_width(f32::INFINITY)
+                            .margin(Margin::symmetric(10, 7)),
+                    );
+                });
+                ui.add_space(4.0);
+                disclosure(ui, "add_app_advanced", "Advanced options", |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    ui.horizontal(|ui| {
+                        para(ui, "CPU priority");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if let Some(i) = segmented(
                                 ui,
-                                ("live_guard", &app.name),
-                                live,
-                                "Toggle live EcoQoS clearing",
-                                self.prefs.reduce_motion,
-                            )
-                            .clicked()
-                            {
-                                live = !live;
-                                self.send(Command::ToggleAppLiveGuard {
-                                    name: app.name.clone(),
-                                    enabled: live,
-                                });
+                                "app_prio",
+                                &["Normal", "Above normal", "High"],
+                                Some(self.app_priority),
+                                true,
+                                0.0,
+                            ) {
+                                self.app_priority = i;
                             }
-                            small(ui, "Live Guard");
+                        });
+                    });
+                    for (val, label) in [
+                        (
+                            &mut self.app_live,
+                            "Keep it out of Efficiency Mode while PulseControl runs",
+                        ),
+                        (
+                            &mut self.app_webview2,
+                            "Also cover its WebView2 browser processes",
+                        ),
+                        (
+                            &mut self.app_permanent,
+                            "Make it permanent with a Windows policy (asks for admin)",
+                        ),
+                    ] {
+                        ui.horizontal(|ui| {
+                            para(ui, label);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if toggle(ui, *val).clicked() {
+                                    *val = !*val;
+                                }
+                            });
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        para(ui, "Store package keyword (optional)");
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.app_pattern)
+                                    .hint_text("e.g. MSTeams")
+                                    .desired_width(180.0)
+                                    .margin(Margin::symmetric(10, 6)),
+                            );
                         });
                     });
                 });
                 ui.add_space(6.0);
-            }
-        }
+                if button_ex(ui, "Add app", Btn::Primary, !busy, 120.0).clicked() {
+                    let exes = ecoguard::normalize_exe_list(&self.app_exe);
+                    if exes.is_empty() {
+                        self.flash(true, "Enter a program file name, for example discord.exe.");
+                    } else {
+                        let name = if self.app_name.trim().is_empty() {
+                            nice_display_name(&exes[0])
+                        } else {
+                            self.app_name.trim().to_string()
+                        };
+                        let app = ProtectedApp {
+                            name,
+                            executables: exes,
+                            package_pattern: self.app_pattern.trim().to_string(),
+                            include_webview2: self.app_webview2,
+                            priority: ["normal", "above_normal", "high"][self.app_priority.min(2)]
+                                .to_string(),
+                            live_guard: self.app_live,
+                            permanent_policy: self.app_permanent,
+                        };
+                        let perm = self.app_permanent;
+                        self.send(Command::AddProtectedApp {
+                            app,
+                            apply_permanent: perm,
+                        });
+                        self.app_name.clear();
+                        self.app_exe.clear();
+                        self.app_pattern.clear();
+                    }
+                }
+            });
+        });
     }
 
-    fn tools(&mut self, ui: &mut egui::Ui) {
+    fn tools(&mut self, ui: &mut Ui) {
+        let busy = self.snap.busy;
         page_header(
             ui,
-            "UTILITIES & WORKFLOWS",
-            "Power-user tools",
-            "Keep your laptop awake, reclaim memory, apply instant scenes, and run diagnostics.",
+            "Tools",
+            "Small things that make a laptop nicer to live with.",
             |_| {},
         );
 
+        // ── Keep awake ──
+        section(
+            ui,
+            "Keep awake",
+            "Stop the laptop from sleeping during downloads, presentations or long calls.",
+        );
         let awake = self.snap.awake.clone();
-        let mem = self.snap.memory.clone();
-
-        ui.columns(2, |cols| {
-            // Keep Awake
-            card().show(&mut cols[0], |ui| {
-                ui.set_min_height(190.0);
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    paint_icon(
-                        ui,
-                        IconKind::Coffee,
-                        20.0,
-                        if awake.mode != AwakeMode::Off {
-                            amber()
+        let awake_on = awake.mode != AwakeMode::Off;
+        group(ui, |ui| {
+            let modes = ["Screen stays on", "System only"];
+            let w = segmented_width(ui, &modes);
+            row(
+                ui,
+                "What stays awake",
+                "“System only” lets the screen turn off but keeps downloads and music running.",
+                w,
+                |ui| {
+                    let sel = if self.awake_mode == AwakeMode::SystemOnly {
+                        1
+                    } else {
+                        0
+                    };
+                    if let Some(i) = segmented(ui, "awake_mode", &modes, Some(sel), true, 0.0) {
+                        self.awake_mode = if i == 1 {
+                            AwakeMode::SystemOnly
                         } else {
-                            muted()
-                        },
-                    );
-                    ui.label(RichText::new("Keep Awake (Caffeine)").size(17.5).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if awake.mode != AwakeMode::Off {
-                            pill(ui, "Active", amber(), amber_bg(), amber_border());
-                        } else {
-                            pill(ui, "Off", muted(), surface_alt(), border());
-                        }
-                    });
-                });
-                small(ui, &awake.label);
-                ui.add_space(8.0);
-                small(ui, "Wake behavior");
-                ui.horizontal(|ui| {
-                    for (mode, lbl) in [
-                        (AwakeMode::KeepDisplayOn, "Keep Display On"),
-                        (AwakeMode::SystemOnly, "System Only"),
-                    ] {
-                        let active = self.awake_mode == mode;
-                        let btn = egui::Button::new(RichText::new(lbl).color(if active {
-                            primary_text()
-                        } else {
-                            text_color()
-                        }))
-                        .fill(if active { primary_fill() } else { button_bg() })
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if active { primary_fill() } else { border() },
-                        ));
-                        if ui.add(btn).clicked() {
-                            self.awake_mode = mode;
-                            if awake.mode != AwakeMode::Off {
-                                self.send(Command::SetAwake(mode, None));
-                            }
+                            AwakeMode::KeepDisplayOn
+                        };
+                        if awake_on {
+                            self.send(Command::SetAwake(self.awake_mode, None));
                         }
                     }
-                });
-                ui.add_space(6.0);
-                small(ui, "Duration");
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add(
-                            egui::Button::new("Off")
-                                .fill(if awake.mode == AwakeMode::Off {
-                                    selected_bg()
-                                } else {
-                                    button_bg()
-                                }),
-                        )
-                        .clicked()
-                    {
-                        self.send(Command::SetAwake(AwakeMode::Off, None));
-                    }
-                    for (mins, lbl) in [
-                        (Some(30), "30m"),
-                        (Some(60), "1h"),
-                        (Some(120), "2h"),
-                        (None, "Indefinite"),
-                    ] {
-                        if ui.button(lbl).clicked() {
-                            self.send(Command::SetAwake(self.awake_mode, mins));
-                        }
-                    }
-                });
-            });
-
-            // Smart Memory
-            card().show(&mut cols[1], |ui| {
-                ui.set_min_height(190.0);
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    paint_icon(ui, IconKind::Memory, 20.0, accent());
-                    ui.label(RichText::new("Smart Memory").size(17.5).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let col = if mem.percent >= 85 { amber() } else { emerald() };
-                        pill(
-                            ui,
-                            &format!("{}% Used", mem.percent),
-                            col,
-                            if mem.percent >= 85 {
-                                amber_bg()
-                            } else {
-                                emerald_bg()
-                            },
-                            if mem.percent >= 85 {
-                                amber_border()
-                            } else {
-                                emerald_border()
-                            },
-                        );
-                    });
-                });
-                if mem.total_mb > 0 {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(format!(
-                            "{:.1} GB used · {:.1} GB free of {:.1} GB",
-                            mem.used_mb as f32 / 1024.0,
-                            mem.available_mb as f32 / 1024.0,
-                            mem.total_mb as f32 / 1024.0
-                        ))
-                        .size(14.5)
-                        .strong(),
-                    );
-                    ui.add_space(6.0);
-                    progress_bar(
-                        ui,
-                        mem.percent as f32 / 100.0,
-                        if mem.percent >= 85 { amber() } else { emerald() },
-                        8.0,
-                    );
-                }
-                ui.add_space(8.0);
-                small(
-                    ui,
-                    "Safely trims idle process working sets via native OS memory management without closing apps.",
-                );
-                ui.add_space(8.0);
-                if primary_btn(ui, "Optimize RAM Now").clicked() {
-                    self.send(Command::TrimMemory);
+                },
+            );
+            divider(ui);
+            let durations = ["Off", "30 min", "1 hour", "2 hours", "Until I stop it"];
+            let w = segmented_width(ui, &durations);
+            let desc = if awake_on {
+                awake.label.clone()
+            } else {
+                "Your normal sleep settings apply.".into()
+            };
+            row(ui, "For how long", &desc, w, |ui| {
+                let sel = match (awake_on, awake.deadline) {
+                    (false, _) => Some(0),
+                    (true, None) => Some(4),
+                    _ => None,
+                };
+                if let Some(i) = segmented(ui, "awake_dur", &durations, sel, true, 0.0) {
+                    let cmd = match i {
+                        0 => Command::SetAwake(AwakeMode::Off, None),
+                        1 => Command::SetAwake(self.awake_mode, Some(30)),
+                        2 => Command::SetAwake(self.awake_mode, Some(60)),
+                        3 => Command::SetAwake(self.awake_mode, Some(120)),
+                        _ => Command::SetAwake(self.awake_mode, None),
+                    };
+                    self.send(cmd);
                 }
             });
         });
 
-        ui.add_space(14.0);
-        ui.label(RichText::new("Quick scenes").size(18.0).strong());
-        small(
-            ui,
-            "Apply coordinated power, charging, display, and awake presets in one click.",
-        );
-        ui.add_space(6.0);
+        // ── Memory ──
+        section(ui, "Memory", "");
+        let mem = self.snap.memory.clone();
+        group(ui, |ui| {
+            pad(ui, 18, 16, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        text_label(
+                            ui,
+                            if mem.total_mb > 0 {
+                                format!(
+                                    "{:.1} GB of {:.0} GB in use",
+                                    mem.used_mb as f32 / 1024.0,
+                                    (mem.total_mb as f32 / 1024.0).round()
+                                )
+                            } else {
+                                "Memory information unavailable".into()
+                            },
+                            f_semi(14.0),
+                            text(),
+                        );
+                        para(
+                            ui,
+                            format!("{:.1} GB available", mem.available_mb as f32 / 1024.0),
+                        );
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if button_ex(ui, "Free up memory", Btn::Secondary, !busy, 0.0).clicked() {
+                            self.send(Command::TrimMemory);
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+                meter(
+                    ui,
+                    mem.percent as f32 / 100.0,
+                    if mem.percent >= 85 { warn() } else { accent() },
+                );
+                caption(
+                    ui,
+                    "Asks idle apps to hand back memory they aren't using. Nothing is closed and no data is lost.",
+                );
+            });
+        });
 
+        // ── Scenes ──
+        section(ui, "Scenes", "Change several settings at once.");
         let scenes = [
             (
                 "desk",
-                "Desk Docked",
-                "Balanced power · Conservation charge (or 80% limit) · Keep Awake off",
+                "At the desk",
+                "Balanced power, battery held at Conservation (or 80%), keep awake off.",
             ),
             (
                 "battery_saver",
-                "On the Go",
-                "Quiet power · 40% brightness · Lowest panel refresh rate",
+                "On the go",
+                "Quiet power, 40% brightness and the lowest refresh rate.",
             ),
             (
                 "presentation",
-                "Presentation",
-                "Balanced power · 85% brightness · Keep Display On for 2h",
+                "Presenting",
+                "Balanced power, 85% brightness and the screen kept on for 2 hours.",
             ),
             (
                 "heavy_work",
-                "Heavy Workload",
+                "Heavy work",
                 if cfg!(windows) {
-                    "Performance profile · Max refresh rate · Clear Efficiency Mode"
+                    "Performance power, highest refresh rate and Efficiency Mode lifted for your apps."
                 } else {
-                    "Performance profile · Max refresh rate"
+                    "Performance power and the highest refresh rate."
                 },
             ),
         ];
-
-        for row in scenes.chunks(2) {
-            ui.columns(2, |cols| {
-                for (i, (id, name, desc)) in row.iter().enumerate() {
-                    card().show(&mut cols[i], |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(*name).size(15.5).strong());
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .add_enabled(!self.snap.busy, egui::Button::new("Apply"))
-                                        .clicked()
-                                    {
-                                        self.send(Command::ApplyScene((*id).into()));
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(2.0);
-                        small(ui, *desc);
-                    });
+        group(ui, |ui| {
+            for (i, (id, name, desc)) in scenes.iter().enumerate() {
+                if i > 0 {
+                    divider(ui);
                 }
-            });
-            ui.add_space(8.0);
-        }
+                row(ui, name, desc, 90.0, |ui| {
+                    if button_ex(ui, "Apply", Btn::Secondary, !busy, 72.0).clicked() {
+                        self.send(Command::ApplyScene((*id).into()));
+                    }
+                });
+            }
+        });
 
-        ui.add_space(6.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("System utilities & tweaks").size(17.0).strong());
+        // ── Utilities ──
+        section(ui, "Utilities", "");
+        group(ui, |ui| {
             if let Some(gm) = self.snap.game_mode {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Windows Game Mode").size(14.5).strong());
-                        small(
-                            ui,
-                            "Reduces background OS activity and stabilizes frame pacing during games.",
-                        );
-                    });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if switch(
-                            ui,
-                            "game_mode_toggle",
-                            gm,
-                            "Toggle Windows Game Mode",
-                            self.prefs.reduce_motion,
-                        )
-                        .clicked()
-                        {
+                row(
+                    ui,
+                    "Windows Game Mode",
+                    "Reduces background activity while you play for steadier frame rates.",
+                    50.0,
+                    |ui| {
+                        if toggle(ui, gm).clicked() {
                             self.send(Command::SetGameMode(!gm));
                         }
-                        small(ui, if gm { "On" } else { "Off" });
-                    });
-                });
-                ui.separator();
-            }
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Generate Battery Report").clicked() {
-                    self.send(Command::RunQuickAction(QuickAction::BatteryReport));
-                }
-                if ui.button("Flush DNS Cache").clicked() {
-                    self.send(Command::RunQuickAction(QuickAction::FlushDns));
-                }
-                #[cfg(windows)]
-                if ui.button("Restart Windows Explorer").clicked() {
-                    self.send(Command::RunQuickAction(QuickAction::RestartExplorer));
-                }
-            });
-        });
-    }
-
-    fn automation(&mut self, ui: &mut egui::Ui) {
-        page_header(
-            ui,
-            "RULES & TRIGGERS",
-            "Automation",
-            "Create explicit rules. The first matching rule for each control wins.",
-            |_| {},
-        );
-
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Rule execution").size(16.0).strong());
-                    small(
-                        ui,
-                        "Rules take priority over Smart Mode and apply when conditions change.",
-                    );
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut p = self.snap.paused;
-                    if switch(
-                        ui,
-                        "pause_all_rules",
-                        !p,
-                        "Enable or pause all automation rules",
-                        self.prefs.reduce_motion,
-                    )
-                    .clicked()
-                    {
-                        p = !p;
-                        self.send(Command::Pause(p));
-                    }
-                    small(ui, if p { "Paused" } else { "Active" });
-                });
-            });
-        });
-
-        ui.add_space(10.0);
-        let mut new_rules = self.snap.rules.clone();
-        if new_rules.is_empty() {
-            card().show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                small(
-                    ui,
-                    "No custom rules yet. Smart Mode handles default power & battery care automatically.",
-                );
-            });
-        }
-
-        let mut edited = false;
-        let mut remove = None;
-        let mut move_up = None;
-        let mut move_down = None;
-        let len = new_rules.len();
-
-        for (i, r) in new_rules.iter_mut().enumerate() {
-            card().show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    if ui.checkbox(&mut r.enabled, "").changed() {
-                        edited = true;
-                    }
-                    let cond = match r.trigger.as_str() {
-                        "ac" => "When plugged into AC".to_string(),
-                        "battery" => "When running on battery".to_string(),
-                        "below" => format!("Battery <= {}%", r.argument),
-                        "above" => format!("Battery >= {}%", r.argument),
-                        "process" => format!("App running: {}", r.argument),
-                        "absent" => format!("App not running: {}", r.argument),
-                        _ => format!("{} {}", pretty(&r.trigger), r.argument),
-                    };
-                    ui.label(RichText::new(cond).strong());
-                    pill(
-                        ui,
-                        &format!("{} → {}", pretty(&r.control), pretty(&r.value)),
-                        accent(),
-                        smart_bg(),
-                        smart_border(),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Remove").clicked() {
-                            remove = Some(i);
-                        }
-                        if ui
-                            .add_enabled(i + 1 < len, egui::Button::new("Down"))
-                            .clicked()
-                        {
-                            move_down = Some(i);
-                        }
-                        if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
-                            move_up = Some(i);
-                        }
-                    });
-                });
-            });
-            ui.add_space(6.0);
-        }
-
-        if let Some(i) = remove {
-            new_rules.remove(i);
-            edited = true;
-        }
-        if let Some(i) = move_up {
-            if i > 0 && i < new_rules.len() {
-                new_rules.swap(i - 1, i);
-                edited = true;
-            }
-        }
-        if let Some(i) = move_down {
-            if i + 1 < new_rules.len() {
-                new_rules.swap(i, i + 1);
-                edited = true;
-            }
-        }
-        if edited {
-            self.send(Command::Rules(new_rules));
-        }
-
-        ui.add_space(10.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("New automation rule").size(17.5).strong());
-            let ts = [
-                ("ac", "When plugged in"),
-                ("battery", "When on battery"),
-                ("below", "Battery at or below (%)"),
-                ("above", "Battery at or above (%)"),
-                ("process", "App is running"),
-                ("absent", "App is not running"),
-            ];
-            self.trigger = self.trigger.min(ts.len() - 1);
-
-            ui.add_space(6.0);
-            small(ui, "WHEN");
-            egui::ComboBox::from_id_salt("trigger")
-                .width(340.0)
-                .selected_text(ts[self.trigger].1)
-                .show_ui(ui, |ui| {
-                    for (i, t) in ts.iter().enumerate() {
-                        ui.selectable_value(&mut self.trigger, i, t.1);
-                    }
-                });
-
-            if self.trigger == 2 || self.trigger == 3 {
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.argument)
-                        .hint_text("Battery percentage (0–100)")
-                        .desired_width(340.0),
-                );
-            } else if self.trigger >= 4 {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.argument)
-                            .hint_text("Executable name, e.g. code.exe")
-                            .desired_width(240.0),
-                    );
-                    egui::ComboBox::from_id_salt("rule_pick_running")
-                        .selected_text("Pick running app…")
-                        .width(180.0)
-                        .show_ui(ui, |ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.rule_app_search)
-                                    .hint_text("Filter…"),
-                            );
-                            let q = self.rule_app_search.trim().to_ascii_lowercase();
-                            for item in &self.snap.running_apps {
-                                if !q.is_empty() && !item.exe.contains(&q) {
-                                    continue;
-                                }
-                                if ui.selectable_label(false, &item.exe).clicked() {
-                                    self.argument = item.exe.clone();
-                                }
-                            }
-                        });
-                });
-            }
-
-            let controls = self.snap.controls.clone();
-            if controls.is_empty() {
-                small(
-                    ui,
-                    "Detect at least one hardware control before creating rules.",
-                );
-                return;
-            }
-            self.control = self.control.min(controls.len() - 1);
-            let prev = self.control;
-            small(ui, "SET CONTROL");
-            egui::ComboBox::from_id_salt("control")
-                .width(340.0)
-                .selected_text(controls[self.control].label)
-                .show_ui(ui, |ui| {
-                    for (i, c) in controls.iter().enumerate() {
-                        ui.selectable_value(&mut self.control, i, c.label);
-                    }
-                });
-            if self.control != prev {
-                self.value = 0;
-            }
-            let c = &controls[self.control];
-            if c.options.is_empty() {
-                return;
-            }
-            self.value = self.value.min(c.options.len() - 1);
-            small(ui, "TO VALUE");
-            egui::ComboBox::from_id_salt("value")
-                .width(340.0)
-                .selected_text(pretty(&c.options[self.value]))
-                .show_ui(ui, |ui| {
-                    for (i, v) in c.options.iter().enumerate() {
-                        ui.selectable_value(&mut self.value, i, pretty(v));
-                    }
-                });
-
-            ui.add_space(8.0);
-            if primary_btn(ui, "Add rule").clicked() {
-                let arg = if self.trigger >= 2 {
-                    self.argument.trim()
-                } else {
-                    ""
-                };
-                if arg.contains(['\t', '\r', '\n']) {
-                    self.local_error = "Invalid rule argument".into();
-                    return;
-                }
-                let raw = format!(
-                    "1\t{}\t{}\t{}\t{}",
-                    ts[self.trigger].0, arg, c.id, c.options[self.value]
-                );
-                if let Some(r) = Rule::parse(&raw) {
-                    let mut all = self.snap.rules.clone();
-                    all.push(r);
-                    self.send(Command::Rules(all));
-                    self.local_error.clear();
-                } else {
-                    self.local_error = "Check the rule argument.".into();
-                }
-            }
-        });
-    }
-
-    fn settings(&mut self, ui: &mut egui::Ui) {
-        page_header(
-            ui,
-            "PREFERENCES & SYSTEM",
-            "Settings",
-            "Appearance, background startup, global shortcuts, and device diagnostics.",
-            |ui| {
-                if ui.button("Exit PulseControl").clicked() {
-                    self.exiting = true;
-                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                }
-            },
-        );
-
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("Appearance").size(17.0).strong());
-                    small(
-                        ui,
-                        "Follow your OS appearance or lock to Light / Dark mode.",
-                    );
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    for m in [ThemeMode::Dark, ThemeMode::Light, ThemeMode::System] {
-                        let active = self.prefs.theme == m;
-                        let btn = egui::Button::new(RichText::new(m.label()).color(if active {
-                            primary_text()
-                        } else {
-                            text_color()
-                        }))
-                        .fill(if active { primary_fill() } else { button_bg() })
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if active { primary_fill() } else { border() },
-                        ));
-                        if ui.add(btn).clicked() && !active {
-                            self.set_theme_mode(ui.ctx(), m);
-                        }
-                    }
-                });
-            });
-            ui.add_space(4.0);
-            if ui
-                .checkbox(&mut self.prefs.reduce_motion, "Reduce animations")
-                .changed()
-            {
-                if let Err(e) = self.prefs.save() {
-                    self.local_error = e;
-                }
-            }
-        });
-
-        ui.add_space(8.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Background operation").size(17.0).strong());
-            #[cfg(windows)]
-            {
-                small(
-                    ui,
-                    if self.win.tray.is_some() {
-                        "Closing the window keeps PulseControl in the system tray. Right-click the tray icon for quick controls or Exit."
-                    } else {
-                        "Tray icon unavailable. Closing minimizes to keep automation running."
                     },
                 );
-                if !self.win.tray_error.is_empty() {
-                    small(ui, format!("Tray: {}", self.win.tray_error));
-                }
-                let mut start = self.win.startup;
-                if ui
-                    .checkbox(&mut start, "Launch in the background when I sign in")
-                    .changed()
-                {
-                    match win::set_startup(start) {
-                        Ok(()) => self.win.startup = start,
-                        Err(e) => self.local_error = e,
-                    }
-                }
+                divider(ui);
             }
-            #[cfg(not(windows))]
-            {
-                small(
-                    ui,
-                    "Closing minimizes PulseControl to keep background rules & Smart Mode active.",
-                );
-                let mut on = prefs::startup_enabled();
-                if ui
-                    .checkbox(&mut on, "Launch in the background when I sign in")
-                    .changed()
-                {
-                    if let Err(e) = prefs::set_startup(on) {
-                        self.local_error = e;
+            row(
+                ui,
+                "Battery report",
+                "A detailed history of capacity, usage and charge cycles.",
+                110.0,
+                |ui| {
+                    if button(ui, "Create", Btn::Secondary).clicked() {
+                        self.send(Command::RunQuickAction(QuickAction::BatteryReport));
                     }
-                }
-            }
-        });
-
-        ui.add_space(8.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Keyboard shortcuts").size(17.0).strong());
+                },
+            );
+            divider(ui);
+            row(
+                ui,
+                "Clear DNS cache",
+                "Can fix websites that won't load after a network change.",
+                110.0,
+                |ui| {
+                    if button(ui, "Clear", Btn::Secondary).clicked() {
+                        self.send(Command::RunQuickAction(QuickAction::FlushDns));
+                    }
+                },
+            );
             #[cfg(windows)]
             {
-                let mut enabled = self.win.enabled;
-                if ui
-                    .checkbox(&mut enabled, "Enable global quick-profile shortcuts")
-                    .changed()
-                {
-                    self.win.hotkeys(enabled);
-                    self.prefs.hotkeys = self.win.enabled;
-                    if let Err(e) = self.prefs.save() {
-                        self.local_error = e;
-                    }
-                }
-                small(
+                divider(ui);
+                row(
                     ui,
-                    "Ctrl + Alt + 1 Quiet · Ctrl + Alt + 2 Balanced · Ctrl + Alt + 3 Performance",
+                    "Restart Windows Explorer",
+                    "Fixes a frozen taskbar or Start menu without signing out.",
+                    110.0,
+                    |ui| {
+                        if button(ui, "Restart", Btn::Secondary).clicked() {
+                            self.send(Command::RunQuickAction(QuickAction::RestartExplorer));
+                        }
+                    },
                 );
-                if !self.win.error.is_empty() {
-                    ui.label(RichText::new(&self.win.error).color(coral()));
+            }
+        });
+    }
+
+    fn settings(&mut self, ui: &mut Ui) {
+        page_header(ui, "Settings", "", |_| {});
+
+        section(ui, "Appearance", "");
+        group(ui, |ui| {
+            let items = ["System", "Light", "Dark"];
+            let w = segmented_width(ui, &items);
+            row(ui, "Theme", "Follow your system or pick one.", w, |ui| {
+                let sel = match self.prefs.theme {
+                    ThemeMode::System => 0,
+                    ThemeMode::Light => 1,
+                    ThemeMode::Dark => 2,
+                };
+                if let Some(i) = segmented(ui, "theme", &items, Some(sel), true, 0.0) {
+                    let m = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark][i];
+                    self.set_theme_mode(ui.ctx(), m);
                 }
+            });
+            divider(ui);
+            let reduce = self.prefs.reduce_motion;
+            row(
+                ui,
+                "Reduce motion",
+                "Turns off sliding, fading and the charging shimmer.",
+                50.0,
+                |ui| {
+                    if toggle(ui, reduce).clicked() {
+                        self.prefs.reduce_motion = !reduce;
+                        REDUCE.with(|v| v.set(!reduce));
+                        if let Err(e) = self.prefs.save() {
+                            self.flash(true, e);
+                        }
+                    }
+                },
+            );
+        });
+
+        section(ui, "Startup", "");
+        group(ui, |ui| {
+            #[cfg(windows)]
+            {
+                let start = self.win.startup;
+                let desc = if self.win.tray.is_some() {
+                    "Closing the window keeps PulseControl in the system tray, where right-click gives quick controls."
+                } else {
+                    "Closing the window minimises PulseControl so automation keeps running."
+                };
+                let desc = if self.win.tray_error.is_empty() {
+                    desc.to_string()
+                } else {
+                    format!("{desc} (Tray icon unavailable: {})", self.win.tray_error)
+                };
+                row(ui, "Start when I sign in", &desc, 50.0, |ui| {
+                    if toggle(ui, start).clicked() {
+                        match win::set_startup(!start) {
+                            Ok(()) => self.win.startup = !start,
+                            Err(e) => self.flash(true, e),
+                        }
+                    }
+                });
+                divider(ui);
+                let enabled = self.win.enabled;
+                let mut desc =
+                    "Ctrl + Alt + 1 Quiet · Ctrl + Alt + 2 Balanced · Ctrl + Alt + 3 Performance"
+                        .to_string();
+                if !self.win.error.is_empty() {
+                    desc = format!("{desc}\n{}", self.win.error);
+                }
+                row(ui, "Keyboard shortcuts", &desc, 50.0, |ui| {
+                    if toggle(ui, enabled).clicked() {
+                        self.win.hotkeys(!enabled);
+                        self.prefs.hotkeys = self.win.enabled;
+                        if let Err(e) = self.prefs.save() {
+                            self.flash(true, e);
+                        }
+                    }
+                });
             }
             #[cfg(not(windows))]
-            small(
-                ui,
-                "Bind desktop shortcuts to `pulsecontrol set CONTROL VALUE`.",
-            );
-        });
-
-        ui.add_space(8.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Privacy & learning").size(17.0).strong());
-            small(
-                ui,
-                format!(
-                    "Smart Mode stores only aggregate AC session timing locally ({} sessions, avg {:.0} min). No cloud or telemetry.",
-                    self.snap.smart.samples, self.snap.smart.average_minutes
-                ),
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Reset learned habits").clicked() {
-                    self.send(Command::ResetLearning);
-                }
-                if ui.button("Run onboarding again").clicked() {
-                    self.setup_smart = self.snap.smart.enabled;
-                    self.setup_predict = self.snap.smart.prepare;
-                    self.onboarding = Some(0);
-                }
-            });
-        });
-
-        ui.add_space(8.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Device diagnostics").size(17.0).strong());
-            small(
-                ui,
-                "Inspect hardware interfaces, battery telemetry, and driver permissions.",
-            );
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(!self.snap.busy, egui::Button::new("Run diagnostics"))
-                    .clicked()
-                {
-                    self.send(Command::Diagnostics);
-                }
-                if ui
-                    .add_enabled(!self.snap.busy, egui::Button::new("Rescan controls"))
-                    .clicked()
-                {
-                    self.send(Command::Scan);
-                }
-                if !self.snap.diagnostics.is_empty() && ui.button("Copy diagnostics").clicked() {
-                    ui.ctx().copy_text(self.snap.diagnostics.join("\n"));
-                }
-                #[cfg(windows)]
-                if !self.snap.is_elevated && ui.button("Restart as administrator").clicked() {
-                    match win::restart_elevated() {
-                        Ok(()) => {
-                            self.exiting = true;
-                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+            {
+                let on = prefs::startup_enabled();
+                row(
+                    ui,
+                    "Start when I sign in",
+                    "Closing the window minimises PulseControl so automation keeps running. Bind desktop shortcuts to `pulsecontrol set CONTROL VALUE`.",
+                    50.0,
+                    |ui| {
+                        if toggle(ui, on).clicked() {
+                            if let Err(e) = prefs::set_startup(!on) {
+                                self.flash(true, e);
+                            }
                         }
-                        Err(e) => self.local_error = e,
-                    }
-                }
-            });
-            if !self.snap.diagnostics.is_empty() {
-                ui.add_space(6.0);
-                Frame::new()
-                    .fill(surface_alt())
-                    .stroke(Stroke::new(1.0_f32, border()))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        for d in &self.snap.diagnostics {
-                            ui.label(RichText::new(d).monospace().size(12.0));
-                        }
-                    });
+                    },
+                );
             }
         });
 
-        ui.add_space(8.0);
-        card().show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Activity log").size(17.0).strong());
-            ui.add_space(4.0);
-            Frame::new()
-                .fill(surface_alt())
-                .stroke(Stroke::new(1.0_f32, border()))
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    egui::ScrollArea::vertical()
-                        .id_salt("activity_log_scroll")
-                        .max_height(180.0)
+        section(ui, "Privacy", "");
+        let samples = self.snap.smart.samples;
+        let avg = self.snap.smart.average_minutes;
+        group(ui, |ui| {
+            let desc = format!(
+                "Smart Mode keeps only an average of how long you stay plugged in ({samples} sessions{}). It never leaves this computer.",
+                if samples > 0 {
+                    format!(", about {}", duration_str(avg as u64))
+                } else {
+                    String::new()
+                }
+            );
+            row(ui, "Learned charging habits", &desc, 90.0, |ui| {
+                if button(ui, "Forget", Btn::Secondary).clicked() {
+                    self.send(Command::ResetLearning);
+                }
+            });
+            divider(ui);
+            row(
+                ui,
+                "Setup assistant",
+                "Walk through the first-run choices again.",
+                90.0,
+                |ui| {
+                    if button(ui, "Open", Btn::Secondary).clicked() {
+                        self.setup = self.snap.smart.features();
+                        self.onboarding = Some(0);
+                    }
+                },
+            );
+        });
+
+        section(ui, "Diagnostics", "");
+        let busy = self.snap.busy;
+        group(ui, |ui| {
+            row(
+                ui,
+                "Hardware check",
+                "Lists every interface PulseControl probes and what it found.",
+                260.0,
+                |ui| {
+                    if !self.snap.diagnostics.is_empty() && button(ui, "Copy", Btn::Ghost).clicked()
+                    {
+                        ui.ctx().copy_text(self.snap.diagnostics.join("\n"));
+                        self.flash(false, "Diagnostics copied to the clipboard.");
+                    }
+                    #[cfg(windows)]
+                    if !self.snap.is_elevated
+                        && button(ui, "Restart as admin", Btn::Ghost).clicked()
+                    {
+                        self.restart_admin(ui);
+                    }
+                    if button_ex(ui, "Run", Btn::Secondary, !busy, 0.0).clicked() {
+                        self.send(Command::Diagnostics);
+                    }
+                },
+            );
+            if !self.snap.diagnostics.is_empty() {
+                pad(ui, 18, 0, |ui| {
+                    Frame::new()
+                        .fill(track())
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::same(12))
                         .show(ui, |ui| {
-                            if self.snap.logs.is_empty() {
-                                small(ui, "No activity recorded yet.");
-                            } else {
-                                for r in self.snap.logs.iter().rev().take(40) {
-                                    ui.label(RichText::new(r).monospace().size(12.0));
-                                }
+                            ui.set_width(ui.available_width());
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            for d in &self.snap.diagnostics {
+                                text_label(ui, d, FontId::monospace(12.0), muted());
                             }
                         });
                 });
+                ui.add_space(14.0);
+            }
+        });
+        ui.add_space(12.0);
+        let logs = self.snap.logs.clone();
+        disclosure(ui, "activity_log", "Activity log", |ui| {
+            Frame::new()
+                .fill(track())
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical()
+                        .id_salt("activity_log")
+                        .max_height(200.0)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            if logs.is_empty() {
+                                para(ui, "Nothing has happened yet.");
+                            }
+                            for l in logs.iter().rev().take(60) {
+                                text_label(ui, l, FontId::monospace(12.0), muted());
+                            }
+                        });
+                });
+        });
+
+        section(ui, "About", "");
+        group(ui, |ui| {
+            row(
+                ui,
+                &format!("PulseControl {}", env!("CARGO_PKG_VERSION")),
+                "Native, private laptop control. Closing the window keeps it running; quit to stop it completely.",
+                110.0,
+                |ui| {
+                    if button(ui, "Quit", Btn::Danger).clicked() {
+                        self.exiting = true;
+                        ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                    }
+                },
+            );
         });
     }
 }
@@ -3704,11 +4399,11 @@ impl eframe::App for App {
         #[cfg(feature = "preview-capture")]
         if let Ok(path) = std::env::var("PULSE_PREVIEW_CAPTURE") {
             if !self.preview_requested {
-                if self.preview_started.elapsed().as_secs() >= 2 && !self.snap.busy {
+                if self.preview_started.elapsed().as_secs() >= 3 && !self.snap.busy {
                     self.preview_requested = true;
                     ctx.send_viewport_cmd(ViewportCommand::Screenshot(egui::UserData::default()));
                 } else {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(180));
+                    ctx.request_repaint_after(Duration::from_millis(180));
                 }
             }
             for event in ctx.input(|i| i.events.clone()) {
@@ -3725,6 +4420,8 @@ impl eframe::App for App {
             }
         }
 
+        REDUCE.with(|v| v.set(self.prefs.reduce_motion));
+        ctx.style_mut(|s| s.animation_time = if self.prefs.reduce_motion { 0.0 } else { 0.18 });
         let dark = resolve_dark(ctx, self.prefs.theme);
         if dark != self.resolved_dark {
             self.resolved_dark = dark;
@@ -3733,6 +4430,17 @@ impl eframe::App for App {
 
         while let Ok(s) = self.rx.try_recv() {
             self.snap = s;
+        }
+        if self.snap.last_notice != self.seen_notice {
+            self.seen_notice = self.snap.last_notice.clone();
+            if let Some((err, msg)) = self.seen_notice.clone() {
+                self.toast = Some(Toast {
+                    msg,
+                    err,
+                    born: Instant::now(),
+                    from_engine: true,
+                });
+            }
         }
 
         #[cfg(feature = "preview-capture")]
@@ -3765,8 +4473,12 @@ impl eframe::App for App {
             self.snap.insight.cpu = Some(18);
             self.snap.insight.connected_minutes = Some(95);
             self.snap.smart.enabled = true;
+            self.snap.smart.power = true;
+            self.snap.smart.battery = true;
+            self.snap.smart.prepare = true;
+            self.snap.smart.average_minutes = 212.0;
             self.snap.smart.samples = 12;
-            self.snap.insight.reason = "On battery · efficiency & battery protection active".into();
+            self.snap.insight.reason = "On battery · quiet profile to stretch runtime".into();
             self.snap.controls = vec![
                 crate::hardware::Control {
                     id: "power",
@@ -3968,50 +4680,69 @@ impl eframe::App for App {
 
         if self.onboarding.is_some() {
             self.onboarding_ui(ctx);
+            self.toasts(ctx);
             return;
         }
 
         self.sidebar(ctx);
 
+        let just_changed = self.page != self.last_page;
+        if just_changed {
+            self.last_page = self.page;
+            self.page_started = Instant::now();
+        }
+        let t = if reduced() {
+            1.0
+        } else {
+            ease_out(self.page_started.elapsed().as_secs_f32() / 0.32)
+        };
+        if t < 1.0 {
+            ctx.request_repaint();
+        }
+
         egui::CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(bg())
-                    .inner_margin(Margin::symmetric(24, 18)),
-            )
+            .frame(Frame::new().fill(bg()))
             .show(ctx, |ui| {
-                if self.snap.busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        small(ui, "Working with system…");
+                let panel = ui.max_rect();
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt(("page", self.page.key()))
+                    .auto_shrink([false, false]);
+                if just_changed {
+                    scroll = scroll.vertical_scroll_offset(0.0);
+                }
+                scroll.show(ui, |ui| {
+                    let max_w = 860.0;
+                    let avail = ui.available_width();
+                    let w = (avail - 72.0).min(max_w).max(320.0);
+                    let side = ((avail - w) / 2.0).max(24.0);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(side);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.set_width(w);
+                                ui.add_space(34.0 + (1.0 - t) * 16.0);
+                                ui.multiply_opacity(0.0f32.max(t));
+                                match self.page {
+                                    Page::Overview => self.overview(ui),
+                                    Page::Battery => self.battery(ui),
+                                    Page::Device => self.device(ui),
+                                    Page::Automation => self.automation(ui),
+                                    #[cfg(windows)]
+                                    Page::EfficiencyMode => self.efficiency_mode(ui),
+                                    Page::Tools => self.tools(ui),
+                                    Page::Settings => self.settings(ui),
+                                }
+                                ui.add_space(48.0);
+                            },
+                        );
                     });
-                }
-                self.notice_banner(ui);
-
-                if self.page != self.last_page {
-                    self.last_page = self.page;
-                    self.page_started = std::time::Instant::now();
-                }
-                let t = if self.prefs.reduce_motion {
-                    1.0
-                } else {
-                    (self.page_started.elapsed().as_secs_f32() / 0.16).min(1.0)
-                };
-                if t < 1.0 {
-                    ctx.request_repaint();
-                }
-                ui.multiply_opacity(0.75 + 0.25 * (1.0 - (1.0 - t) * (1.0 - t)));
-
-                egui::ScrollArea::vertical().show(ui, |ui| match self.page {
-                    Page::Overview => self.overview(ui),
-                    Page::Hardware => self.hardware(ui),
-                    #[cfg(windows)]
-                    Page::EfficiencyMode => self.efficiency_mode(ui),
-                    Page::Tools => self.tools(ui),
-                    Page::Automation => self.automation(ui),
-                    Page::Settings => self.settings(ui),
                 });
+                self.busy_line(ui, panel);
             });
+
+        self.toasts(ctx);
     }
 }
 
@@ -4031,8 +4762,8 @@ pub fn run() -> eframe::Result {
                 width: 64,
                 height: 64,
             })
-            .with_inner_size([1180.0, 780.0])
-            .with_min_inner_size([960.0, 620.0]),
+            .with_inner_size([1120.0, 780.0])
+            .with_min_inner_size([900.0, 600.0]),
         renderer: eframe::Renderer::Glow,
         vsync: true,
         ..Default::default()

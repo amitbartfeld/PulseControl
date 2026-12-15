@@ -18,7 +18,7 @@ Adaptive power & battery management, Windows Efficiency Mode control, and power-
 </div>
 
 <p align="center"><img src="docs/screenshots/light.png" width="95%" alt="PulseControl overview in light mode" /></p>
-<p align="center"><em>Redesigned native desktop interface with live battery health, wattage, and CPU/RAM sparklines.</em></p>
+<p align="center"><em>Overview: live battery state, power mode, quick controls and system activity.</em></p>
 
 ## Why PulseControl?
 
@@ -30,26 +30,32 @@ There is no browser server, cloud account, embedded Chromium, or telemetry. Hard
 
 | | Feature | Description |
 | :-- | :-- | :-- |
-| **01** | **Smart management** | Adaptive power mode based on AC/battery state and sustained CPU load, with optional predictive charging. |
-| **02** | **Battery care & telemetry** | Live battery health %, cycle count, real-time charge/discharge wattage, voltage, time remaining, and Lenovo conservation or charge limits. |
-| **03** | **Efficiency Mode** *(Windows)* | Dedicated permanent WhatsApp Desktop fix plus universal EcoQoS throttling exemptions for any running or custom application. |
-| **04** | **Power-user tools** | Keep Awake (Caffeine) timer, Smart Memory RAM working-set optimizer, Quick Scenes, Game Mode toggle, Battery Report, and DNS flush. |
-| **05** | **Display & profiles** | Quiet, Balanced, and Performance profiles, global shortcuts (`Ctrl+Alt+1/2/3`), smooth brightness slider, and native refresh rate control. |
-| **06** | **Charge for a trip** | Temporary 2-hour full-charge window with automatic restoration of the previous charge limit. |
-| **07** | **Custom automation** | First-match rules triggered by AC/battery state, battery thresholds (above or below), and running or absent processes. |
-| **08** | **Native experience** | Clean left-rail navigation, system-aware Light/Dark/System themes, reduce-motion mode, and rich Windows tray quick actions. |
+| **01** | **Smart Mode, your way** | Pick exactly what adapts: power mode (Quiet on battery, Balanced on AC, Performance under sustained load), battery care, predictive full charge, and refresh rate. Each switch is independent. |
+| **02** | **Battery care** | Every charging mode explained in plain language (Standard, Conservation, Rapid, or a 50–100% limit on Linux), plus a one-off "charge to full for 1, 2 or 4 hours" window that restores your mode afterwards. |
+| **03** | **Battery health** | Health %, cycle count, full vs. design capacity, voltage and live charge/discharge wattage with time-to-empty or time-to-full. |
+| **04** | **Efficiency Mode** *(Windows)* | One-click permanent WhatsApp Desktop fix, with an explanation of why it's needed and what each layer changes, plus the same protection for any app you choose. |
+| **05** | **Device controls** | Brightness, refresh rate, always-on USB, firmware thermal profile and keyboard backlight, shown only when your hardware supports them. |
+| **06** | **Tools** | Keep awake (screen on or system only, timed or indefinite), memory trim, one-click scenes, Game Mode, battery report, DNS flush and Explorer restart. |
+| **07** | **Rules** | First-match rules triggered by AC/battery, battery thresholds and running or absent apps. Rules run before Smart Mode. |
+| **08** | **Native and calm** | Light, dark or system theme; animated navigation, toggles and transitions (with a reduce-motion switch); no text selection getting in the way; tray quick actions. |
 
 <details>
-<summary><strong>Preview: Dark mode, Efficiency Mode & Power-user Tools</strong></summary>
+<summary><strong>More screenshots</strong></summary>
 <br/>
-<p><strong>Device overview (Dark mode)</strong></p>
-<img src="docs/screenshots/dark.png" alt="PulseControl dark mode overview" width="95%" />
+<p><strong>Overview (dark)</strong></p>
+<img src="docs/screenshots/dark.png" alt="PulseControl overview in dark mode" width="95%" />
 <br/><br/>
-<p><strong>Efficiency Mode (Windows — WhatsApp one-click permanent fix + any app)</strong></p>
+<p><strong>Battery: charging modes explained</strong></p>
+<img src="docs/screenshots/battery.png" alt="PulseControl battery page" width="95%" />
+<br/><br/>
+<p><strong>Automation: choose what Smart Mode controls</strong></p>
+<img src="docs/screenshots/automation.png" alt="PulseControl automation page" width="95%" />
+<br/><br/>
+<p><strong>Efficiency Mode (Windows): the WhatsApp fix and any other app</strong></p>
 <img src="docs/screenshots/efficiency-mode.png" alt="PulseControl Efficiency Mode page" width="95%" />
 <br/><br/>
-<p><strong>Power-user Tools (Keep Awake, Smart Memory, Quick Scenes & System Utilities)</strong></p>
-<img src="docs/screenshots/tools.png" alt="PulseControl Power-user Tools" width="95%" />
+<p><strong>Tools</strong></p>
+<img src="docs/screenshots/tools.png" alt="PulseControl tools page" width="95%" />
 </details>
 
 ## Efficiency Mode (Windows)
@@ -138,7 +144,7 @@ pulsecontrol --quit                             # gracefully shut down running i
 
 ## Privacy & reliability
 
-Learning, automation rules, and Windows Efficiency Mode exemptions are stored locally (`%LOCALAPPDATA%\PulseControl` on Windows, `~/.config/PulseControl` on Linux). Process checks run locally with no telemetry or cloud communication.
+Smart Mode feature choices, learned charging averages, automation rules, and Windows Efficiency Mode exemptions are stored locally (`%LOCALAPPDATA%\PulseControl` on Windows, `~/.config/PulseControl` on Linux). Process checks run locally with no telemetry or cloud communication.
 
 ## Project status
 

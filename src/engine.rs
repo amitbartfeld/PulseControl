@@ -5,7 +5,7 @@ use crate::{
     ecoguard::{self, RunningAppInfo},
     hardware::{self, BatteryTelemetry, Control, Status},
     rules::{self, Rule},
-    smart::{self, Insight, Model, Settings},
+    smart::{self, Features, Insight, Model, Settings},
     tools::{self, AwakeController, AwakeMode, AwakeStatus, MemoryInfo, QuickAction},
 };
 use std::{
@@ -92,7 +92,7 @@ pub enum Command {
     Diagnostics,
     Rules(Vec<Rule>),
     Pause(bool),
-    Smart(bool, bool),
+    Smart(Features),
     ResumeSmart,
     PauseSmart(u64),
     ChargeBoost(u64),
@@ -318,7 +318,7 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
             let awake_timed = s.awake.deadline.is_some();
             let tick = if rules_active || live_guard_active || awake_timed {
                 Duration::from_secs(5)
-            } else if s.smart.enabled {
+            } else if s.smart.any_active() {
                 Duration::from_secs(15)
             } else {
                 Duration::from_secs(20)
@@ -338,7 +338,10 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                 let _ = fs::remove_file(&boost_file);
                                 active.clear();
                             }
-                            if matches!(id.as_str(), "power" | "thermal" | "charge" | "limit") {
+                            if matches!(
+                                id.as_str(),
+                                "power" | "thermal" | "charge" | "limit" | "refresh_rate"
+                            ) {
                                 hold = Some(Instant::now() + Duration::from_secs(3600));
                             }
                         }
@@ -381,9 +384,8 @@ pub fn start(ctx: eframe::egui::Context) -> (Sender<Command>, Receiver<Snapshot>
                                 .into(),
                             );
                         }
-                        Command::Smart(enabled, prepare) => {
-                            s.smart.enabled = enabled;
-                            s.smart.prepare = prepare;
+                        Command::Smart(features) => {
+                            s.smart.set_features(features);
                             if let Err(e) = s.smart.save(&smart_file) {
                                 notice(&mut s, true, e);
                             }
