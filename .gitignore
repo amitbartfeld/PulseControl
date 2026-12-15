@@ -1,0 +1,15 @@
+/target/
+/dist/
+/AppDir/
+*.AppImage
+*.AppImage.zsync
+*.exe
+*.pdb
+*.log
+.env
+.env.*
+/local-config/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

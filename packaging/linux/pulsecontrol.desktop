@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=PulseControl
+Comment=Adaptive laptop power and battery management
+Exec=pulsecontrol
+Icon=PulseControl
+Type=Application
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true
