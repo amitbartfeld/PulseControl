@@ -9,9 +9,10 @@
 Adaptive power & battery management, Windows Efficiency Mode control, and power-user utilities — without the bloat.
 
 [![CI](https://github.com/amitbartfeld/PulseControl/actions/workflows/ci.yml/badge.svg)](https://github.com/amitbartfeld/PulseControl/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/amitbartfeld/PulseControl?color=355bd6)](https://github.com/amitbartfeld/PulseControl/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/amitbartfeld/PulseControl?color=4a760c)](https://github.com/amitbartfeld/PulseControl/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/amitbartfeld/PulseControl/total?color=4a760c)](https://github.com/amitbartfeld/PulseControl/releases)
 ![Rust](https://img.shields.io/badge/Rust-native-000000?logo=rust)
-![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-355bd6)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-4a760c)
 
 [**Download PulseControl**](https://github.com/amitbartfeld/PulseControl/releases/latest) · [Features](#features) · [Efficiency Mode](#efficiency-mode-windows) · [Installation](#installation) · [Compatibility](#compatibility) · [Development](#development)
 
