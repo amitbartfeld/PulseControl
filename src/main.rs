@@ -1,12 +1,14 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod boost;
 mod desktop;
+mod ecoguard;
 mod engine;
 mod hardware;
 mod lifecycle;
 mod prefs;
 mod rules;
 mod smart;
+mod tools;
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     #[cfg(windows)]
@@ -29,6 +31,10 @@ fn main() {
         match args[1].as_str() {
             "probe" => {
                 println!("{:?}", hardware::status());
+                println!("Battery: {:?}", hardware::battery_telemetry());
+                println!("Memory: {:?}", tools::memory_info());
+                let (wa, _) = ecoguard::inspect_all(&[ecoguard::whatsapp_app()]);
+                println!("WhatsApp Guard: {:?}", wa);
                 for c in hardware::controls() {
                     println!("{}: {} [{}]", c.id, c.value, c.options.join(", "));
                 }
@@ -42,8 +48,47 @@ fn main() {
                     std::process::exit(1)
                 }
             }
+            "policy" if args.len() >= 5 => {
+                let action = args[2].as_str();
+                let mut exes = Vec::new();
+                let mut priority = 2u32;
+                let mut webview2 = false;
+                let mut i = 3;
+                while i < args.len() {
+                    match args[i].as_str() {
+                        "--exe" if i + 1 < args.len() => {
+                            exes.extend(ecoguard::normalize_exe_list(&args[i + 1]));
+                            i += 2;
+                        }
+                        "--priority" if i + 1 < args.len() => {
+                            priority = args[i + 1].parse().unwrap_or(2);
+                            i += 2;
+                        }
+                        "--webview2" => {
+                            webview2 = true;
+                            i += 1;
+                        }
+                        _ => i += 1,
+                    }
+                }
+                if exes.is_empty() {
+                    eprintln!("Usage: pulsecontrol policy <apply|remove> --exe <list> [--priority N] [--webview2]");
+                    std::process::exit(2);
+                }
+                let res = match action {
+                    "apply" => ecoguard::apply_machine_policy_direct(&exes, priority, webview2),
+                    "remove" => ecoguard::remove_machine_policy_direct(&exes, webview2),
+                    _ => Err("Unknown policy action (expected apply or remove)".into()),
+                };
+                if let Err(e) = res {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
             _ => {
-                eprintln!("Usage: pulsecontrol [probe | set CONTROL VALUE]");
+                eprintln!(
+                    "Usage: pulsecontrol [probe | set CONTROL VALUE | policy <apply|remove> ...]"
+                );
                 std::process::exit(2)
             }
         }
@@ -52,8 +97,17 @@ fn main() {
     if args.get(1).is_some_and(|a| a == "--wait-restart") {
         std::thread::sleep(std::time::Duration::from_millis(1800));
     }
-    let Some(_instance) = single_instance() else {
-        return;
+    #[cfg(feature = "preview-capture")]
+    let skip_lock = std::env::var_os("PULSE_PREVIEW_CAPTURE").is_some();
+    #[cfg(not(feature = "preview-capture"))]
+    let skip_lock = false;
+    let _instance = if skip_lock {
+        None
+    } else {
+        match single_instance() {
+            Some(i) => Some(i),
+            None => return,
+        }
     };
     if let Err(e) = desktop::run() {
         eprintln!("PulseControl: {e}")

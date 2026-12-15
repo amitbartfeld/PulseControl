@@ -1,5 +1,5 @@
 #define AppName "PulseControl"
-#define AppVersion "0.5.0"
+#define AppVersion "0.6.0"
 [Setup]
 AppId={{16D0DC97-7507-4DF0-B288-34F18AC31F27}
 AppName={#AppName}
@@ -10,8 +10,8 @@ DefaultGroupName=PulseControl
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputDir=..\..\outputs
-OutputBaseFilename=PulseControl_Setup_0.5.0
+OutputDir=dist
+OutputBaseFilename=PulseControl_Setup_0.6.0
 SetupIconFile=assets\PulseControl.ico
 UninstallDisplayIcon={app}\PulseControl.ico
 UninstallDisplayName=PulseControl

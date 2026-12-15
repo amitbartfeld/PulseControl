@@ -6,44 +6,65 @@
 
 **A lightweight native control center for your laptop.**
 
-Adaptive power and battery management, without the bloat.
+Adaptive power & battery management, Windows Efficiency Mode guard, and power-user utilities — without the bloat.
 
 [![CI](https://github.com/amitbartfeld/PulseControl/actions/workflows/ci.yml/badge.svg)](https://github.com/amitbartfeld/PulseControl/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/amitbartfeld/PulseControl?color=355bd6)](https://github.com/amitbartfeld/PulseControl/releases/latest)
 ![Rust](https://img.shields.io/badge/Rust-native-000000?logo=rust)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-355bd6)
 
-[**Download PulseControl**](https://github.com/amitbartfeld/PulseControl/releases/latest) · [Features](#features) · [Installation](#installation) · [Compatibility](#compatibility) · [Development](#development)
+[**Download PulseControl**](https://github.com/amitbartfeld/PulseControl/releases/latest) · [Features](#features) · [App Guard](#app-efficiency-mode-guard) · [Installation](#installation) · [Compatibility](#compatibility) · [Development](#development)
 
 </div>
 
-<p align="center"><img src="docs/screenshots/light.png" width="95%" alt="PulseControl in light mode" /></p>
-<p align="center"><em>Native desktop interface with illustrative device telemetry.</em></p>
+<p align="center"><img src="docs/screenshots/light.png" width="95%" alt="PulseControl overview in light mode" /></p>
+<p align="center"><em>Redesigned native desktop interface with live battery health, wattage, and CPU/RAM sparklines.</em></p>
 
 ## Why PulseControl?
 
-Laptop utilities should do useful work in the background without demanding your attention. PulseControl is a native Rust application that unifies available battery, power, and device controls. Its optional adaptive policy learns aggregate charging habits locally and adjusts settings to fit your workflow.
+Laptop utilities should do useful work in the background without demanding your attention or burning RAM. PulseControl is a native Rust application (`eframe`/`egui`) that unifies battery care, hardware controls, process Efficiency Mode protection, and everyday utilities into a fast, self-contained binary.
 
-There is no browser server, cloud account, embedded Chromium, or telemetry. Hardware calls and the adaptive engine run separately from the interface.
+There is no browser server, cloud account, embedded Chromium, or telemetry. Hardware calls, Win32 process guards, and the adaptive engine run cleanly off the UI thread.
 
 ## Features
 
 | | Feature | Description |
 | :-- | :-- | :-- |
-| **01** | Smart management | Adaptive power mode based on AC/battery state and sustained workload. |
-| **02** | Battery care | Firmware-defined conservation mode or charge threshold when supported; optional predictive charging. |
-| **03** | Quick profiles | Quiet, Balanced, Performance, and Windows global shortcuts. |
-| **04** | Charge for a trip | Temporary full-charge window with automatic restoration of the previous setting when the app is running. |
-| **05** | Your automation | Rules based on plugged-in state, battery percentage, and running applications. |
-| **06** | Native experience | System-aware light/dark themes, subtle event-driven animations, and a reduce-motion preference. |
-| **07** | Background operation | Sign-in startup, Windows tray integration and minimize fallback, single-instance reopening. |
-| **08** | Device diagnostics | Show detected capability and permission problems; copy diagnostics for troubleshooting. |
+| **01** | **Smart management** | Adaptive power mode based on AC/battery state and sustained CPU load, with optional predictive charging. |
+| **02** | **Battery care & telemetry** | Live battery health %, cycle count, real-time charge/discharge wattage, voltage, time remaining, and Lenovo conservation or charge limits. |
+| **03** | **App Efficiency Guard** | Dedicated permanent WhatsApp Desktop fix plus universal EcoQoS throttling protection for any running or custom application. |
+| **04** | **Power-user tools** | Keep Awake (Caffeine) timer, Smart Memory RAM working-set optimizer, Quick Scenes, Game Mode toggle, Battery Report, and DNS flush. |
+| **05** | **Display & profiles** | Quiet, Balanced, and Performance profiles, global shortcuts (`Ctrl+Alt+1/2/3`), smooth brightness slider, and native refresh rate control. |
+| **06** | **Charge for a trip** | Temporary 2-hour full-charge window with automatic restoration of the previous charge limit. |
+| **07** | **Custom automation** | First-match rules triggered by AC/battery state, battery thresholds (above or below), and running or absent processes. |
+| **08** | **Native experience** | Left-rail navigation, system-aware Light/Dark/System themes, reduce-motion mode, and rich Windows tray quick actions. |
 
 <details>
-<summary><strong>Dark mode preview</strong></summary>
+<summary><strong>Preview: Dark mode, App Efficiency Mode Guard & Power-user Tools</strong></summary>
 <br/>
-<img src="docs/screenshots/dark.png" alt="PulseControl dark mode with illustrative telemetry" width="95%" />
+<p><strong>Device overview (Dark mode)</strong></p>
+<img src="docs/screenshots/dark.png" alt="PulseControl dark mode overview" width="95%" />
+<br/><br/>
+<p><strong>App Efficiency Mode Guard (WhatsApp one-click permanent fix + any app)</strong></p>
+<img src="docs/screenshots/appguard.png" alt="PulseControl App Efficiency Mode Guard" width="95%" />
+<br/><br/>
+<p><strong>Power-user Tools (Keep Awake, Smart Memory, Quick Scenes & System Utilities)</strong></p>
+<img src="docs/screenshots/tools.png" alt="PulseControl Power-user Tools" width="95%" />
 </details>
+
+## App Efficiency Mode Guard
+
+Windows 11 frequently places background messaging and desktop apps (especially **WhatsApp Desktop** and embedded WebView2 processes) into **Efficiency Mode (EcoQoS)**, causing delayed notifications, frozen message sync, and sluggish resume.
+
+PulseControl includes a dedicated **App Guard** page with:
+
+- **One-Click Permanent WhatsApp Fix**: Live status check and single-button fix covering all four layers:
+  1. **Live EcoQoS Guard** via native Win32 `SetProcessInformation` (`ProcessPowerThrottling`) + priority protection.
+  2. **Permanent IFEO Policy** (`UseEcoQoS = 0` and `CpuPriorityClass` for `WhatsApp.exe` and `WhatsApp.Root.exe`).
+  3. **WebView2 Anti-Throttling Flags** (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` at machine level).
+  4. **UWP/MSIX Background Access** (`Disabled = 0`, `IgnoreBatterySaver = 1`, `BackgroundTaskState = 1`).
+- **Any Application**: Pick directly from live running processes, click one-tap presets (Discord, Microsoft Teams, Slack, Telegram, Spotify, Chrome, Edge, Brave), or enter any custom executable — with optional permanent IFEO policy via a single UAC elevation prompt (the main app stays unprivileged).
+- **Linux**: Monitors configured apps and maintains process scheduling priority via `setpriority`.
 
 ## Installation
 
@@ -56,11 +77,11 @@ Get the latest verified assets from [GitHub Releases](https://github.com/amitbar
 | Linux x86-64 | `PulseControl-linux-x86_64.AppImage` or `.tar.gz` | Mainstream glibc-based desktop distributions. |
 | Linux ARM64 | `PulseControl-linux-aarch64.AppImage` or `.tar.gz` | Native ARM64 desktop package, when successfully built and tested. |
 
-AppImage packages are included only when the package passes the Linux startup smoke test. A portable archive is the fallback. Builds target Ubuntu 22.04's glibc baseline; newer glibc distributions with a compatible desktop runtime should work. Alpine/musl, older glibc releases, unusual architectures, and all vendor firmware combinations are not guaranteed.
+AppImage packages are included only when the package passes the Linux startup smoke test. A portable archive is the fallback. Builds target Ubuntu 22.04's glibc baseline; newer glibc distributions with a compatible desktop runtime should work.
 
 ### Windows
 
-Run the installer, then finish the setup wizard. Start at sign-in is enabled by default and can be changed in Settings. Closing the window keeps the engine running; use **Exit** from the tray or Settings to stop it. The installer and executable are unsigned, and Windows may show an unfamiliar application notice. The installer is built with Inno Setup's personal/non-commercial compiler license.
+Run the installer, then finish the 3-step setup wizard. Start at sign-in is enabled by default and can be changed in Settings. Closing the window keeps the engine running in the system tray; right-click the tray icon for quick profile switches, Keep Awake, battery conservation, WhatsApp fix, or **Exit**. The installer and executable are unsigned, and Windows may show an unfamiliar application notice. The installer is built with Inno Setup's personal/non-commercial compiler license.
 
 ### Linux
 
@@ -71,9 +92,7 @@ chmod +x PulseControl-linux-x86_64.AppImage
 ./PulseControl-linux-x86_64.AppImage
 ```
 
-If FUSE is unavailable, try `APPIMAGE_EXTRACT_AND_RUN=1 ./PulseControl-linux-x86_64.AppImage` or use the portable archive. Select the ARM64 package on an ARM64 laptop.
-
-Portable archive:
+If FUSE is unavailable, try `APPIMAGE_EXTRACT_AND_RUN=1 ./PulseControl-linux-x86_64.AppImage` or use the portable archive:
 
 ```sh
 tar -xzf PulseControl-linux-x86_64.tar.gz
@@ -81,17 +100,17 @@ cd PulseControl-linux-x86_64
 ./pulsecontrol
 ```
 
-Optional user-local desktop integration: `./install.sh`. `./uninstall.sh` removes the user-local binary, shortcuts and startup entry, preserving preferences. No root installation is required. On Linux, closing minimizes the app; sign-in autostart uses the standard XDG mechanism. Windows-specific tray and global hotkeys are not yet implemented for Linux.
+Optional user-local desktop integration: `./install.sh` (`./uninstall.sh` removes shortcuts and startup entry while preserving preferences). No root installation is required.
 
 ## Compatibility
 
-PulseControl uses supported OS and vendor interfaces only. It **does not** write arbitrary EC registers or flash firmware. A visible capability may require administrator or scoped device permissions. Exact support depends on the hardware model, BIOS/firmware and installed driver.
+PulseControl uses supported OS and vendor interfaces only. It **does not** write arbitrary EC registers or flash firmware.
 
-- **Windows:** Windows power overlays, internal display brightness, Lenovo EnergyDrv charging and always-on USB controls, and supported GameZone WMI thermal profiles.
-- **Linux:** Kernel platform profile, supported IdeaPad conservation / charge types, ThinkPad charge-end thresholds, internal display and keyboard backlight interfaces.
-- **Not implemented:** Custom fan curves or arbitrary RPM control, GPU MUX, BIOS edits, undervolting, keyboard RGB, and complete temperature/clock monitoring.
+- **Windows:** Native `SetupAPI` battery IOCTL telemetry (design/full capacity, cycle count, live wattage, voltage), Windows power overlays, smooth WMI display brightness, display refresh rate (`EnumDisplaySettingsW` / `ChangeDisplaySettingsExW`), Lenovo `EnergyDrv` charging and always-on USB controls, GameZone WMI thermal profiles (requires admin on some models), Win32 `ProcessPowerThrottling` + IFEO policies, `SetThreadExecutionState` Keep Awake, and `GlobalMemoryStatusEx` working-set trimming.
+- **Linux:** Kernel platform profile, `/sys/class/power_supply` battery health & wattage telemetry, IdeaPad conservation / charge types, ThinkPad charge-end thresholds, internal display and keyboard backlight interfaces, `systemd-inhibit` Keep Awake, and `/proc` process priority guarding.
+- **Not implemented:** Custom fan curves or arbitrary RPM control, GPU MUX, BIOS edits, undervolting, keyboard RGB, or CPU/GPU temperature sensors.
 
-Use **Hardware → Run device diagnostics** to check your machine. Do not disable vendor firmware safeguards. Verify the controls manually before enabling automatic rules. The application cannot manufacture a charge threshold if the firmware does not expose one.
+Use **Settings → Run diagnostics** to inspect detected interfaces and permission errors.
 
 ## Development
 
@@ -104,29 +123,29 @@ cargo build --release --locked
 cargo test --locked
 ```
 
-Windows requires a Rust toolchain and the appropriate native compiler tools. Linux requires X11 or Wayland and a working OpenGL/Mesa stack. Inno Setup is needed only to compile `installer.iss` for Windows; the Rust binary does not depend on Inno Setup at runtime.
+Windows requires a stable Rust toolchain and MSVC / Windows SDK build tools. Linux requires X11 or Wayland and a working OpenGL/Mesa stack. Inno Setup 6 is needed only to compile `installer.iss`.
 
-The repository includes a native [CI workflow](.github/workflows/ci.yml) and a [Linux release workflow](.github/workflows/linux-release.yml) that compiles and runs a read-only probe, tests, and a headless native-window smoke test for each supported Linux architecture.
+The repository includes a native [CI workflow](.github/workflows/ci.yml) (`windows-latest` and `ubuntu-22.04`) and a [Linux release workflow](.github/workflows/linux-release.yml).
 
 ### CLI
 
 ```sh
-pulsecontrol probe            # read-only device capabilities
-pulsecontrol set power quiet  # only if detected on your device
-pulsecontrol --background     # launch minimized / tray
+pulsecontrol probe                              # read-only device capabilities & telemetry
+pulsecontrol set power quiet                    # set a detected control (e.g. power, charge, brightness, refresh_rate)
+pulsecontrol policy apply --exe WhatsApp.exe    # apply machine-wide IFEO EcoQoS policy (requires admin)
+pulsecontrol --background                       # launch minimized / tray
+pulsecontrol --quit                             # gracefully shut down running instance (Windows)
 ```
-
-Windows also supports `pulsecontrol --quit` for a graceful shutdown of the running instance.
 
 ## Privacy & reliability
 
-Learning and configuration are stored locally. Process-based automation checks configured application names only when such rules are active. Animations are bounded to UI changes rather than using a permanent animation loop. No unsigned low-level driver or firmware update mechanism is installed. See [SECURITY.md](SECURITY.md) for reporting security concerns.
+Learning, automation rules, and guarded app lists are stored locally (`%LOCALAPPDATA%\PulseControl` on Windows, `~/.config/PulseControl` on Linux). Process checks run locally with no telemetry or cloud communication.
 
 ## Project status
 
-PulseControl is an early-stage utility. Hardware support is intentionally capability-gated. Native software tests are not a substitute for testing charge or thermal writes on the exact laptop model. File a [bug report](https://github.com/amitbartfeld/PulseControl/issues/new/choose) with the OS, model, version, steps and redacted device diagnostics.
+PulseControl is actively evolving and hardware controls are intentionally capability-gated. File a [bug report](https://github.com/amitbartfeld/PulseControl/issues/new/choose) with your OS, laptop model, version, steps, and redacted diagnostics.
 
-See [CHANGELOG.md](CHANGELOG.md) for release history and [ThirdPartyNotices.zip](ThirdPartyNotices.zip) for dependency licenses. The project's own source redistribution licensing is not specified unless a LICENSE file is present.
+See [CHANGELOG.md](CHANGELOG.md) for release history and [ThirdPartyNotices.zip](ThirdPartyNotices.zip) for dependency licenses.
 
 <div align="center">
 <strong>Created by Amit Bartfeld</strong><br/>

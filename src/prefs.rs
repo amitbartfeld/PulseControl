@@ -109,7 +109,12 @@ pub fn startup_enabled() -> bool {
 pub fn set_startup(on: bool) -> Result<(), String> {
     let p = autostart_file();
     if on {
-        let exe=std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p|p.is_absolute()&&p.is_file()).map(Ok).unwrap_or_else(std::env::current_exe).map_err(|e|e.to_string())?;
+        let exe = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && p.is_file())
+            .map(Ok)
+            .unwrap_or_else(std::env::current_exe)
+            .map_err(|e| e.to_string())?;
         let path = exe.to_string_lossy();
         if path.contains(['\n', '\r', '%']) {
             return Err("Unsupported executable path".into());

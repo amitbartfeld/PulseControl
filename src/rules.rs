@@ -22,13 +22,15 @@ impl Rule {
         };
         if !matches!(
             r.trigger.as_str(),
-            "ac" | "battery" | "below" | "process" | "absent"
+            "ac" | "battery" | "below" | "above" | "process" | "absent"
         ) || r.control.is_empty()
             || r.value.is_empty()
         {
             return None;
         }
-        if r.trigger == "below" && !r.argument.parse::<u8>().is_ok_and(|n| n <= 100) {
+        if matches!(r.trigger.as_str(), "below" | "above")
+            && !r.argument.parse::<u8>().is_ok_and(|n| n <= 100)
+        {
             return None;
         }
         if matches!(r.trigger.as_str(), "process" | "absent") && r.argument.is_empty() {
@@ -51,6 +53,10 @@ impl Rule {
                     .battery
                     .zip(self.argument.parse::<u8>().ok())
                     .is_some_and(|(a, b)| a <= b),
+                "above" => s
+                    .battery
+                    .zip(self.argument.parse::<u8>().ok())
+                    .is_some_and(|(a, b)| a >= b),
                 "process" => processes
                     .iter()
                     .any(|p| p.eq_ignore_ascii_case(&self.argument)),
@@ -111,5 +117,13 @@ mod tests {
         let a = Rule::parse("1\tabsent\tgame.exe\tpower\tquiet").unwrap();
         assert!(!a.matches(&status(None, None), &[]));
         assert!(a.matches(&status(None, None), &["other.exe".into()]));
+    }
+    #[test]
+    fn above_threshold() {
+        let a = Rule::parse("1\tabove\t80\tpower\tperformance").unwrap();
+        assert!(a.matches(&status(Some(true), Some(80)), &[]));
+        assert!(a.matches(&status(Some(true), Some(95)), &[]));
+        assert!(!a.matches(&status(Some(true), Some(79)), &[]));
+        assert!(Rule::parse("1\tabove\t105\tpower\tperformance").is_none());
     }
 }

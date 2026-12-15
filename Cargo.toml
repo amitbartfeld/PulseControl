@@ -1,6 +1,6 @@
 [package]
 name = "pulsecontrol"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 authors = ["Amit Bartfeld"]
 description = "A lightweight native laptop control center with adaptive battery and power management."
